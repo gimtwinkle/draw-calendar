@@ -36,6 +36,9 @@ let state: AccountState = { status: supabaseConfigured ? "loading" : "off", cale
 const SERVER: AccountState = { status: "off", calendars: [] };
 const listeners = new Set<() => void>();
 let started = false;
+let pendingName: string | null = null;
+let chain: Promise<void> = Promise.resolve();
+let loadedFor: string | null | undefined = undefined;
 
 function set(next: Partial<AccountState>) {
   state = { ...state, ...next };
@@ -80,9 +83,19 @@ function start() {
   started = true;
   const client = sb();
   if (!client) return;
-  client.auth.onAuthStateChange((_event, session) => {
-    // run outside the auth callback (Supabase advises against awaiting in it)
-    window.setTimeout(() => void load(session?.user ?? null), 0);
+  client.auth.onAuthStateChange((event, session) => {
+    if (event === "TOKEN_REFRESHED") return;
+    const user = session?.user ?? null;
+    // Startup reports the same sign-in more than once: handle them one at a time and
+    // skip repeats, or the first sign-in would make two schedules.
+    // (Runs outside the auth callback, as Supabase advises.)
+    window.setTimeout(() => {
+      chain = chain.then(() => {
+        if ((user?.id ?? null) === loadedFor && state.status !== "loading") return;
+        loadedFor = user?.id ?? null;
+        return load(user);
+      });
+    }, 0);
   });
 }
 
@@ -103,7 +116,12 @@ async function load(user: { id: string; email?: string } | null) {
   try {
     // Name: the account's, or the one chosen on this device.
     const { data: profile } = await client.from("profiles").select("name").eq("id", user.id).maybeSingle();
-    const localName = localStorage.getItem(`${NAME}:${localStorage.getItem(LOCAL_ME)}`);
+    // the name may have been chosen under this device's id or already under the account's
+    const localName =
+      pendingName ??
+      localStorage.getItem(`${NAME}:${user.id}`) ??
+      localStorage.getItem(`${NAME}:${localStorage.getItem(LOCAL_ME)}`);
+    pendingName = null;
     if (profile?.name) localStorage.setItem(`${NAME}:${user.id}`, profile.name);
     else if (localName) {
       await client.from("profiles").upsert({ id: user.id, name: localName });
@@ -121,6 +139,12 @@ async function load(user: { id: string; email?: string } | null) {
     const saved = localStorage.getItem(ACTIVE);
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
     set({ status: "ready", userId: user.id, email: user.email, calendars, calendarId, error: undefined });
+    // A name chosen while all this was loading: save it now.
+    if (pendingName) {
+      const n = pendingName;
+      pendingName = null;
+      await saveProfileName(n);
+    }
     if (first) {
       const { uploadLocalData } = await import("./remote");
       await uploadLocalData(calendarId, user.id, localStorage.getItem(LOCAL_ME));
@@ -185,6 +209,10 @@ export async function signOut() {
 /** Keep the account's name in step with the one chosen in the app. */
 export async function saveProfileName(name: string) {
   const s = account();
+  if (s.status === "loading") {
+    pendingName = name; // the account is still being set up: it picks this up
+    return;
+  }
   if (s.status !== "ready" || !s.userId) return;
   await sb()!.from("profiles").upsert({ id: s.userId, name });
   await refreshAccount();
