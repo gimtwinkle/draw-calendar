@@ -1,0 +1,152 @@
+.logins {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.logins > button {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  border: 0;
+  border-radius: 12px;
+  padding: 13px;
+  cursor: pointer;
+}
+
+.kakao {
+  background: #fee500;
+  color: #191919;
+}
+
+.google {
+  background: #fff;
+  color: #1b1b1f;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.emailRow {
+  display: flex;
+  gap: 6px;
+}
+
+.emailRow input,
+.linkBox input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  padding: 11px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  outline: none;
+}
+
+.emailRow button,
+.linkBox button {
+  font: inherit;
+  font-weight: 700;
+  border: 0;
+  border-radius: 12px;
+  padding: 0 14px;
+  background: var(--ink);
+  color: #fff;
+  cursor: pointer;
+}
+
+.emailRow button:disabled {
+  opacity: 0.35;
+}
+
+.sent {
+  font-size: 14px;
+  background: var(--accent-soft);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 4px;
+}
+
+.email {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chip {
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.calendars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.calendars button {
+  font: inherit;
+  font-size: 13px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.calendars .calOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.section {
+  margin-top: 14px;
+}
+
+.section h3 {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+
+.members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.linkBox {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.error {
+  margin-top: 10px;
+  font-size: 13px;
+  color: #c92a2a;
+  background: #fff0f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.logout,
+.close {
+  width: 100%;
+  font: inherit;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: 10px;
+  margin-top: 6px;
+  cursor: pointer;
+}

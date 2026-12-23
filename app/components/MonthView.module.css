@@ -1,0 +1,429 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px 10px;
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 500;
+  margin: 0 6px;
+}
+
+.title b {
+  font-weight: 800;
+}
+
+.nav {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  border-radius: 12px;
+  color: var(--muted);
+}
+
+.nav:active {
+  background: var(--line-soft);
+}
+
+.today {
+  margin-left: auto;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  background: var(--surface);
+}
+
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  padding-bottom: 6px;
+}
+
+.grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cell {
+  position: relative;
+  isolation: isolate; /* lets the anniversary icon sit behind the text */
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 3px 3px 2px;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.1s;
+}
+
+.cell:active {
+  background: var(--accent-soft);
+}
+
+.num {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 음력 date next to the day number */
+.lunar {
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 2px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.numRow {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.outside .lunar {
+  opacity: 0.4;
+}
+
+.sun .num,
+.weekdays .sun {
+  color: var(--red);
+}
+
+.sat .num,
+.weekdays .sat {
+  color: var(--blue);
+}
+
+.outside {
+  background: var(--paper);
+}
+
+.outside .num,
+.outside .keywords {
+  opacity: 0.4;
+}
+
+.isToday .num {
+  color: var(--surface) !important;
+  background: var(--ink);
+  border-radius: 999px;
+  padding: 0 6px;
+  align-self: flex-start;
+}
+
+.keywords {
+  flex: 0 1 auto;
+  list-style: none;
+  font-size: 10px;
+  line-height: 1.35;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.inkThumb,
+.inkLabel {
+  font-size: 10px;
+}
+
+.keywords li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.time {
+  display: none;
+  color: #4a4d55;
+  font-weight: 600;
+  margin-right: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 700px) {
+  .wrap {
+    padding-left: max(20px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+  .title {
+    font-size: 26px;
+  }
+  .cell {
+    padding: 6px 7px 4px;
+  }
+  .num {
+    font-size: 14px;
+    line-height: 22px;
+  }
+  .lunar {
+    font-size: 11px;
+    margin-left: 4px;
+  }
+  .keywords,
+  .inkThumb,
+  .inkLabel {
+    font-size: 13px;
+    margin-top: 2px;
+  }
+  .time {
+    display: inline;
+    font-size: 11px;
+  }
+}
+
+.struck {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+/* Handwriting squeezed into the cell; its size follows the keyword text size. */
+.inkThumb {
+  flex: 1 1 0;
+  min-height: 1.3em;
+  margin-top: 2px;
+  overflow: hidden;
+}
+
+.inkThumb svg {
+  display: block;
+  max-width: none;
+}
+
+/* Typed text already fills the cell: only say there is handwriting. */
+.inkLabel {
+  flex: none;
+  line-height: 1.35;
+  color: #4a4d55;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outside .inkLabel,
+.outside .inkThumb {
+  opacity: 0.4;
+}
+
+.cutRight {
+  -webkit-mask-image: linear-gradient(to right, #000 70%, transparent);
+  mask-image: linear-gradient(to right, #000 70%, transparent);
+}
+
+.cutBottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}
+
+.cutRight.cutBottom {
+  -webkit-mask-image: linear-gradient(to right, #000 70%, transparent), linear-gradient(to bottom, #000 55%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, #000 70%, transparent), linear-gradient(to bottom, #000 55%, transparent);
+  mask-composite: intersect;
+}
+
+/* 음력 on/off switch */
+.switch {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.track {
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--line);
+  position: relative;
+  transition: background 0.15s;
+}
+
+.track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s;
+}
+
+.switch input:checked + .track {
+  background: var(--accent);
+}
+
+.switch input:checked + .track::after {
+  transform: translateX(16px);
+}
+
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.account {
+  margin-left: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.accountOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.help {
+  margin-left: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.today + .switch {
+  margin-left: 10px;
+}
+
+/* holiday name and anniversary stickers at the top of a cell */
+.holiday,
+.ann {
+  font-size: 9px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+
+.holiday {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.ann {
+  font-weight: 600;
+  color: #c2410c;
+}
+
+@media (min-width: 700px) {
+  .holiday,
+  .ann {
+    font-size: 12px;
+  }
+}
+
+/* an anniversary's icon, large and faint behind the whole cell */
+.annBg {
+  position: absolute;
+  right: -4px;
+  bottom: -6px;
+  font-size: 46px;
+  line-height: 1;
+  opacity: 0.16;
+  pointer-events: none;
+  z-index: -1;
+}
+
+@media (min-width: 700px) {
+  .annBg {
+    font-size: 72px;
+    right: 2px;
+    bottom: -4px;
+  }
+}
+
+.title,
+.switch span {
+  white-space: nowrap;
+}
+
+/* phones: everything in one row */
+@media (max-width: 460px) {
+  .title {
+    font-size: 18px;
+    margin: 0 2px;
+  }
+  .nav {
+    width: 30px;
+  }
+  .switch {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .account,
+  .help {
+    margin-left: 6px;
+  }
+  .account {
+    padding: 0 10px;
+  }
+  .help {
+    width: 30px;
+    height: 30px;
+  }
+  .today {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+}

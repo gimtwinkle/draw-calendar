@@ -1,0 +1,986 @@
+"use client";
+
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { addDays, dayTitle, fromKey } from "../lib/dates";
+import { hitsStroke, strokePath } from "../lib/ink";
+import { useIsPad } from "../lib/device";
+import { myId, myName } from "../lib/me";
+import { useAccount } from "../lib/account";
+import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
+import { errText } from "../lib/account";
+import NameSetup from "./NameSetup";
+import { loadAnniversaries, loadDay, saveAnniversaries, saveDay } from "../lib/store";
+import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
+import { holidayName } from "../lib/holidays";
+import AnniversarySheet from "./AnniversarySheet";
+import { penFor, styleLabel } from "../lib/styles";
+import { sortKeepingFixes } from "../lib/time";
+import { newId, type Entry, type InkPoint, type Stroke, type StyleKey } from "../lib/types";
+import {
+  ALLOW_FOREIGN,
+  REFRESH,
+  docToEntries,
+  entriesToDoc,
+  isForeign,
+  missingFix,
+  plannerExtensions,
+  styleMarkFor,
+  touchesForeign,
+  trimEntry,
+  type PlannerContext,
+} from "./editor/plannerExtensions";
+import PencilGrain, { PENCIL_FILTER } from "./PencilGrain";
+import StylePicker from "./StylePicker";
+import Tutorial from "./Tutorial";
+import { tutorialEvent, useTutorial } from "../lib/tutorial";
+import { textStyleClass } from "./textStyles";
+import css from "./DayView.module.css";
+
+type PickerTarget =
+  | { kind: "pen" }
+  | { kind: "current"; at: number } // style for text typed from now on
+  | { kind: "range"; from: number; to: number } // restyle text already written
+  | { kind: "locked"; id: string }; // someone else's line
+
+const DOUBLE_TAP_MS = 350;
+const ERASER_RADIUS = 16;
+const SAVE_DELAY_MS = 400;
+
+const clock = () => Date.now();
+const tapClock = () => performance.now();
+
+const InkPath = memo(function InkPath({ s }: { s: Stroke }) {
+  const d = useMemo(() => (s.sticker ? "" : strokePath(s.points, s)), [s]);
+  if (s.sticker) {
+    const [x, y] = s.points[0];
+    return (
+      <text x={x} y={y} fontSize={s.size} textAnchor="middle" dominantBaseline="central">
+        {s.sticker}
+      </text>
+    );
+  }
+  return (
+    <path d={d} fill={s.color} opacity={s.pencil ? 0.75 : undefined} filter={s.pencil ? PENCIL_FILTER : undefined} />
+  );
+});
+
+/** Size of a stamped sticker, in page units (the page is 1000 wide). */
+const STAMP_SIZE = 44;
+
+/** Replace the page content; allowed to reorder other people's lines (load, save). */
+function replaceContent(editor: Editor, entries: Entry[], me: string) {
+  editor
+    .chain()
+    .command(({ tr }) => {
+      tr.setMeta(ALLOW_FOREIGN, true).setMeta("addToHistory", false);
+      return true;
+    })
+    .setContent(entriesToDoc(entries, me), { emitUpdate: false })
+    .run();
+}
+
+/** Focus right now (Tiptap's focus() waits a frame, and keys typed meanwhile are lost). */
+function focusNow(editor: Editor, at: number | "end" | { from: number; to: number }) {
+  const size = editor.state.doc.content.size;
+  const sel =
+    at === "end"
+      ? TextSelection.atEnd(editor.state.doc)
+      : typeof at === "number"
+        ? TextSelection.create(editor.state.doc, Math.min(at, size))
+        : TextSelection.create(editor.state.doc, Math.min(at.from, size), Math.min(at.to, size));
+  editor.view.dispatch(editor.state.tr.setSelection(sel));
+  editor.view.focus();
+}
+
+function findLine(editor: Editor, id: string): { pos: number; node: PMNode } | null {
+  let found: { pos: number; node: PMNode } | null = null;
+  editor.state.doc.forEach((node, pos) => {
+    if (node.attrs.id === id) found = { pos, node };
+  });
+  return found;
+}
+
+/**
+ * The space-separated word under the point (x, y), or null when the point is on
+ * blank space (between words, past the end of a line, an empty line).
+ */
+function wordAt(editor: Editor, pos: number, x: number, y: number): { from: number; to: number } | null {
+  const { doc } = editor.state;
+  const $p = doc.resolve(Math.min(pos, doc.content.size));
+  const para = $p.parent;
+  if (!para.isTextblock || para.content.size === 0) return null;
+  const start = $p.start();
+  const text = para.textBetween(0, para.content.size, "\n", " ");
+  const isWord = (i: number) => i >= 0 && i < text.length && !/\s/.test(text[i]);
+  let i = $p.parentOffset;
+  if (!isWord(i)) i -= 1; // caret right after a word's last letter
+  if (!isWord(i)) return null;
+  let a = i;
+  let b = i + 1;
+  while (isWord(a - 1)) a--;
+  while (isWord(b)) b++;
+  const from = start + a;
+  const to = start + b;
+  // posAtCoords snaps to the nearest spot, so check the tap is really over the word.
+  try {
+    const l = editor.view.coordsAtPos(from, 1);
+    const r = editor.view.coordsAtPos(to, -1);
+    if (Math.abs(l.top - r.top) < 3 && (x < l.left - 4 || x > r.right + 4)) return null;
+    if (y < Math.min(l.top, r.top) - 6 || y > Math.max(l.bottom, r.bottom) + 6) return null;
+  } catch {
+    return null;
+  }
+  return { from, to };
+}
+
+/** Marks a transaction that came from someone else (not sent back to the server). */
+const REMOTE = "plannerRemote";
+
+/**
+ * Put one line that changed on the server into the open page, without disturbing
+ * the caret: someone else's line takes the server's version; one of mine is only
+ * replaced when I'm not typing in it (it came from another device of mine).
+ */
+function applyRemoteLine(
+  editor: Editor,
+  e: Entry,
+  deleted: boolean,
+  pos: number,
+  me: string,
+  posOf: (id: string) => number | null,
+) {
+  const { state } = editor;
+  const line = findLine(editor, e.id);
+  const tr = state.tr.setMeta(ALLOW_FOREIGN, true).setMeta(REMOTE, true).setMeta("addToHistory", false);
+  const $head = state.selection.$head;
+  const typingHere = line && editor.isFocused && $head.depth > 0 && $head.before() === line.pos;
+  const node = () => state.schema.nodeFromJSON(entriesToDoc([e], me).content![0]);
+  if (line) {
+    if (typingHere && e.authorId === me) return;
+    if (deleted) {
+      if (state.doc.childCount === 1) tr.replaceWith(line.pos, line.pos + line.node.nodeSize, state.schema.nodes.paragraph.create({ id: newId(), authorId: me }));
+      else tr.delete(line.pos, line.pos + line.node.nodeSize);
+    } else {
+      const fresh = node();
+      if (fresh.eq(line.node)) return;
+      tr.replaceWith(line.pos, line.pos + line.node.nodeSize, fresh);
+    }
+  } else {
+    if (deleted) return;
+    // before the first line the server puts after it; otherwise at the end
+    let at = state.doc.content.size;
+    state.doc.forEach((p, off) => {
+      const pp = posOf(p.attrs.id);
+      if (at === state.doc.content.size && pp !== null && pp > pos) at = off;
+    });
+    tr.insert(at, node());
+  }
+  editor.view.dispatch(tr);
+}
+
+/** Styles of the first character in a range. */
+function rangeStyles(editor: Editor, from: number, to: number): { styles: StyleKey[]; sticker?: string } {
+  let res: { styles: StyleKey[]; sticker?: string } | null = null;
+  editor.state.doc.nodesBetween(from, to, (n) => {
+    if (res) return false;
+    if (!n.isText) return true;
+    const m = n.marks.find((x) => x.type.name === "st");
+    res = {
+      styles: (m ? (m.attrs.styles as string).split(" ").filter(Boolean) : []) as StyleKey[],
+      sticker: m?.attrs.sticker ?? undefined,
+    };
+    return false;
+  });
+  return res ?? { styles: [] };
+}
+
+export default function DayView() {
+  const { date } = useParams<{ date: string }>();
+  const valid = fromKey(date) !== null;
+  const dateRef = useRef(date);
+
+  const [loadedDate, setLoadedDate] = useState<string | null>(null);
+  const ready = loadedDate === date;
+  const meRef = useRef("");
+  /** Which date's content is in the editor. Nothing is saved until the day has loaded. */
+  const loadedRef = useRef<string | null>(null);
+  const [me, setMe] = useState("");
+  const entriesRef = useRef<Entry[]>([]);
+  const strokesRef = useRef<Stroke[]>([]);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+
+  const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  const [savedFlash, setSavedFlash] = useState(false);
+  // Where the day comes from: the shared schedule when signed in, else this device.
+  const acct = useAccount();
+  const source =
+    acct.status === "loading" ? "loading" : acct.status === "ready" && acct.calendarId ? acct.calendarId : "local";
+
+  const [anns, setAnns] = useState<Anniversary[]>([]);
+  const [annOpen, setAnnOpen] = useState(false);
+  useEffect(() => {
+    if (source !== "loading") loadAnniversaries().then(setAnns);
+  }, [source]);
+  const changeAnns = (list: Anniversary[]) => {
+    setAnns(list);
+    void saveAnniversaries(list);
+  };
+  /** a short message at the top of the page */
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef(0);
+  const say = useCallback((msg: string) => {
+    setNotice(msg);
+    window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 3200);
+  }, [setNotice]);
+  const flashRef = useRef<Set<string>>(new Set());
+  const [picker, setPicker] = useState<PickerTarget | null>(null);
+  const pickerKind = picker?.kind ?? null;
+  const hadPicker = useRef(false);
+  useEffect(() => {
+    if (pickerKind) tutorialEvent(`picker-${pickerKind}`);
+    else if (hadPicker.current) tutorialEvent("picker-close");
+    hadPicker.current = !!pickerKind;
+  }, [pickerKind]);
+  const [, setTick] = useState(0);
+
+  const [current, setCurrentState] = useState<{ styles: StyleKey[]; sticker: string }>({ styles: [], sticker: "⭐" });
+  const currentRef = useRef(current);
+  const [penStyles, setPenStyles] = useState<StyleKey[]>([]);
+  const [penSticker, setPenSticker] = useState("⭐");
+
+  const [eraser, setEraser] = useState(false);
+  const canDraw = useIsPad();
+  const coaching = useTutorial().active;
+  const [fingerDraw, setFingerDraw] = useState(false);
+  const [live, setLive] = useState<{ pts: InkPoint[]; pen: boolean } | null>(null);
+  const [undoCount, setUndoCount] = useState(0);
+  const history = useRef<Stroke[][]>([]);
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  const saveTimer = useRef<number | undefined>(undefined);
+  const [pageSize, setPageSize] = useState({ w: 1000, h: 1300 });
+
+  // ---------- persistence ----------
+  const persistNow = useCallback(async (sortIt: boolean) => {
+    window.clearTimeout(saveTimer.current);
+    if (loadedRef.current !== dateRef.current) return;
+    const entries = sortIt
+      ? sortKeepingFixes(entriesRef.current.map(trimEntry).filter((e) => e.text))
+      : entriesRef.current;
+    try {
+      await saveDay(dateRef.current, { entries, strokes: strokesRef.current, updatedAt: clock() });
+    } catch (e) {
+      say(`서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. (${errText(e)})`);
+    }
+  }, [say]);
+
+  const persistSoon = useCallback(() => {
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void persistNow(false), SAVE_DELAY_MS);
+  }, [persistNow]);
+
+  // ---------- editor ----------
+  const [ctx] = useState<PlannerContext>(() => ({
+    me: () => meRef.current,
+    myName: () => myName() ?? "나",
+    current: () => currentRef.current,
+    flashIds: () => flashRef.current,
+  }));
+
+  const editor = useEditor({
+    extensions: plannerExtensions(ctx),
+    immediatelyRender: false,
+    shouldRerenderOnTransaction: false,
+    editorProps: {
+      attributes: { class: css.editor, spellcheck: "false", autocapitalize: "off", autocorrect: "off" },
+    },
+    onUpdate: ({ editor: ed, transaction }) => {
+      if (loadedRef.current !== dateRef.current) return;
+      entriesRef.current = docToEntries(ed.state.doc);
+      if (transaction.getMeta(REMOTE)) return; // someone else's change: nothing to send back
+      if (!transaction.getMeta(ALLOW_FOREIGN)) {
+        dirtyRef.current = true;
+        setDirty(true);
+        // a line with at least two words, e.g. "3시 병원"
+        if (/\S\s+\S/.test(ed.state.doc.textBetween(0, ed.state.doc.content.size, "\n"))) tutorialEvent("typed");
+      }
+      persistSoon();
+    },
+    onTransaction: () => setTick((t) => t + 1),
+  });
+
+  const refresh = useCallback(() => {
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(REFRESH, true));
+  }, [editor]);
+
+  const setCurrent = (styles: StyleKey[], sticker: string) => {
+    currentRef.current = { styles, sticker };
+    setCurrentState({ styles, sticker });
+    refresh();
+  };
+
+  // Load the day once the editor exists (and again if the source changes).
+  useEffect(() => {
+    if (!editor || !valid || source === "loading") return;
+    let alive = true;
+    dateRef.current = date;
+    loadedRef.current = null;
+    history.current = [];
+    loadDay(date).then((d) => {
+      if (!alive || editor.isDestroyed) return;
+      meRef.current = myId();
+      setMe(meRef.current);
+      entriesRef.current = d.entries;
+      strokesRef.current = d.strokes;
+      replaceContent(editor, d.entries, meRef.current);
+      loadedRef.current = date;
+      setStrokes(d.strokes);
+      setLoadedDate(date);
+      dirtyRef.current = false;
+      setDirty(false);
+      setUndoCount(0);
+      // Desktop: caret on the page right away, unless the user already clicked somewhere.
+      if (
+        window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
+        (!document.activeElement || document.activeElement === document.body)
+      ) {
+        focusNow(editor, "end");
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [editor, date, valid, source]);
+
+  // Live: lines and handwriting others add, change or remove show up right away.
+  useEffect(() => {
+    if (!editor || source === "loading" || source === "local") return;
+    return watchCalendar(source, (c: RemoteChange) => {
+      if (c.kind === "anniversary") return void loadAnniversaries().then(setAnns);
+      if (c.kind === "members") return;
+      if (c.day !== dateRef.current || loadedRef.current !== dateRef.current) return;
+      if (c.kind === "stroke") {
+        const has = strokesRef.current.some((x) => x.id === c.stroke.id);
+        const next = c.deleted
+          ? strokesRef.current.filter((x) => x.id !== c.stroke.id)
+          : has
+            ? strokesRef.current
+            : [...strokesRef.current, c.stroke];
+        if (next !== strokesRef.current) {
+          strokesRef.current = next;
+          setStrokes(next);
+        }
+        return;
+      }
+      applyRemoteLine(editor, c.entry, c.deleted, c.pos, meRef.current, (id) => knownPos(source, c.day, id));
+    });
+  }, [editor, source]);
+
+  // Leaving the page (another day, the month, closing the tab) counts as "저장".
+  useEffect(() => {
+    const flush = () => void persistNow(dirtyRef.current);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [date, persistNow]);
+
+  const save = useCallback(() => {
+    if (!editor) return;
+    // Striking out someone else's line counts as correcting it: the fix must be written first.
+    const fix = missingFix(editor.state.doc);
+    if (fix) {
+      const next = editor.state.doc.resolve(Math.min(fix.after + 1, editor.state.doc.content.size)).parent;
+      if (fix.after < editor.state.doc.content.size && next.content.size === 0 && !isForeign(next, meRef.current)) {
+        focusNow(editor, fix.after + 1);
+      } else {
+        const tr = editor.state.tr.insert(
+          fix.after,
+          editor.state.schema.nodes.paragraph.create({ id: newId(), authorId: meRef.current, createdAt: clock() }),
+        );
+        tr.setSelection(TextSelection.create(tr.doc, fix.after + 1));
+        editor.view.dispatch(tr);
+        editor.view.focus();
+      }
+      say("취소선 그은 줄 바로 아래에 정정 내용을 먼저 써 주세요.");
+      return;
+    }
+    setNotice(null);
+    const all = docToEntries(editor.state.doc);
+    const before = all.filter((e) => e.text.trim()).map((e) => e.id);
+    const tidy = sortKeepingFixes(all.map(trimEntry).filter((e) => e.text));
+    flashRef.current = new Set(tidy.filter((e, i) => before[i] !== e.id).map((e) => e.id));
+    entriesRef.current = tidy;
+    replaceContent(editor, tidy, meRef.current);
+    void persistNow(false);
+    dirtyRef.current = false;
+    setDirty(false);
+    editor.commands.blur();
+    setSavedFlash(true);
+    tutorialEvent("saved");
+    window.setTimeout(() => {
+      setSavedFlash(false);
+      flashRef.current = new Set();
+      refresh();
+    }, 1200);
+  }, [editor, persistNow, refresh, say, setNotice]);
+
+  // ⌘/Ctrl+S saves; a physical keyboard "just types" even when nothing is focused.
+  const typedSinceTap = useRef(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      typedSinceTap.current = true; // typing between two taps means it wasn't a double tap
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        save();
+        return;
+      }
+      const a = document.activeElement as HTMLElement | null;
+      if (a && (a.isContentEditable || a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+      if (editor) focusNow(editor, "end");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [save, editor]);
+
+  // ---------- double tap → style picker ----------
+  // The selection is captured when the finger goes down, because a tap collapses it.
+  const downSel = useRef<{ from: number; to: number } | null>(null);
+  const downAt = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const lastPointer = useRef<string>("mouse");
+  const lastTap = useRef<{ t: number; x: number; y: number; sel: { from: number; to: number } | null } | null>(
+    null,
+  );
+
+  const openPickerFor = (sel: { from: number; to: number }) => {
+    if (!editor) return;
+    const foreign = touchesForeign(editor.state, sel.from, sel.to, meRef.current);
+    if (foreign) {
+      setPicker({ kind: "locked", id: foreign.attrs.id });
+    } else if (sel.from !== sel.to) {
+      editor.commands.setTextSelection(sel);
+      setPicker({ kind: "range", from: sel.from, to: sel.to });
+    } else {
+      setPicker({ kind: "current", at: sel.from });
+    }
+    editor.commands.blur();
+  };
+
+  const onPageClick = (e: React.MouseEvent) => {
+    if ((canDraw && (lastPointer.current === "pen" || fingerDraw)) || !editor) return;
+    if ((e.target as HTMLElement).closest("[data-ui]")) return;
+    // The end of a mouse drag (selecting text) also fires a click; that's not a tap.
+    if (Math.hypot(e.clientX - downAt.current.x, e.clientY - downAt.current.y) > 8) {
+      lastTap.current = null;
+      return;
+    }
+    const now = tapClock();
+    const prev = typedSinceTap.current ? null : lastTap.current;
+    typedSinceTap.current = false;
+    if (prev && now - prev.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 40) {
+      lastTap.current = null;
+      // Double tap on dragged text → restyle exactly that selection;
+      // on a word → restyle just that word (space-separated);
+      // on blank space → choose the style for what you type next.
+      const hit = editor.view.posAtCoords({ left: prev.x, top: prev.y })?.pos;
+      const s = prev.sel;
+      if (s && s.from !== s.to && (hit === undefined || (hit >= s.from && hit <= s.to))) openPickerFor(s);
+      else {
+        const at = hit ?? editor.state.selection.from;
+        openPickerFor(wordAt(editor, at, prev.x, prev.y) ?? { from: at, to: at });
+      }
+      return;
+    }
+    lastTap.current = { t: now, x: e.clientX, y: e.clientY, sel: downSel.current };
+    // Tapping the blank page below the text keeps writing at the end.
+    if (!(e.target as HTMLElement).closest(".ProseMirror")) focusNow(editor, "end");
+  };
+
+  const closePicker = () => {
+    const p = picker;
+    setPicker(null);
+    if (!editor || !p) return;
+    if (p.kind === "range") focusNow(editor, { from: p.from, to: p.to });
+    else if (p.kind === "current") focusNow(editor, p.at);
+  };
+
+  /** Strike through every line in [from, to] (anyone may do this, on any line). */
+  const setStrike = (from: number, to: number, struck: boolean) => {
+    if (!editor) return;
+    const { state } = editor;
+    const tr = state.tr;
+    const touched = new Set<number>();
+    state.doc.nodesBetween(from, Math.max(from, to), (node, pos) => {
+      if (node.type.name !== "paragraph") return true;
+      touched.add(pos);
+      return false;
+    });
+    const $p = state.doc.resolve(from);
+    if ($p.depth > 0) touched.add($p.before());
+    let corrected: string | null = null;
+    for (const pos of touched) {
+      const node = state.doc.nodeAt(pos);
+      if (!node) continue;
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, struck, struckBy: struck ? meRef.current : null });
+      if (struck && isForeign(node, meRef.current)) corrected = node.attrs.id;
+    }
+    editor.view.dispatch(tr);
+    // Someone else's line: striking it means it's being corrected, so the correction
+    // goes right below it — open that line now.
+    if (corrected) {
+      const line = findLine(editor, corrected);
+      const end = line ? line.pos + line.node.nodeSize : 0;
+      const next = line && end < editor.state.doc.content.size ? editor.state.doc.resolve(end + 1).parent : null;
+      if (line && next && next.content.size === 0 && !isForeign(next, meRef.current)) {
+        setPicker(null);
+        focusNow(editor, line.pos + line.node.nodeSize + 1);
+      } else addLineBelow(corrected);
+      say("취소선은 수정으로 쳐요. 바로 아래 줄에 정정 내용을 써 주세요.");
+    }
+  };
+
+  const restyleRange = (from: number, to: number, styles: StyleKey[], sticker: string) => {
+    if (!editor) return;
+    const { state } = editor;
+    const tr = state.tr.removeMark(from, to, state.schema.marks.st);
+    for (const m of styleMarkFor(state, styles, sticker)) tr.addMark(from, to, m);
+    editor.view.dispatch(tr);
+  };
+
+  const addLineBelow = (id: string) => {
+    if (!editor) return;
+    const line = findLine(editor, id);
+    if (!line) return;
+    const at = line.pos + line.node.nodeSize;
+    const tr = editor.state.tr.insert(
+      at,
+      editor.state.schema.nodes.paragraph.create({ id: newId(), authorId: meRef.current, createdAt: clock() }),
+    );
+    tr.setSelection(TextSelection.create(tr.doc, at + 1));
+    editor.view.dispatch(tr);
+    setPicker(null);
+    editor.view.focus();
+  };
+
+  // ---------- handwriting ----------
+  const drawing = useRef<{
+    id: number;
+    pts: InkPoint[];
+    pen: boolean;
+    erase: boolean;
+    erased: boolean;
+    /** where and when the stroke began, to tell a tap from a line */
+    x: number;
+    y: number;
+    t: number;
+  } | null>(null);
+  // A quick tap while drawing; two in a row open the pen picker.
+  const lastInkTap = useRef<{ t: number; x: number; y: number; strokeId: string | null } | null>(null);
+  const pen = penFor(penStyles);
+
+  const setInk = (next: Stroke[]) => {
+    if (next.length > strokesRef.current.length) tutorialEvent("ink");
+    strokesRef.current = next;
+    setStrokes(next);
+    // Handwriting is kept as it's drawn, but 저장 lights up for it just like for typing.
+    dirtyRef.current = true;
+    setDirty(true);
+    persistSoon();
+  };
+
+  const pushHistory = () => {
+    history.current.push(strokesRef.current);
+    if (history.current.length > 100) history.current.shift();
+    setUndoCount(history.current.length);
+  };
+
+  const undo = () => {
+    const snap = history.current.pop();
+    setUndoCount(history.current.length);
+    if (snap) setInk(snap);
+  };
+
+  const toPage = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = pageRef.current!.getBoundingClientRect();
+    const k = 1000 / r.width;
+    return [(e.clientX - r.left) * k, (e.clientY - r.top) * k];
+  };
+
+  const eraseAt = (x: number, y: number) => {
+    if (!strokesRef.current.some((s) => hitsStroke(s, x, y, ERASER_RADIUS))) return;
+    drawing.current!.erased = true;
+    setInk(strokesRef.current.filter((s) => !hitsStroke(s, x, y, ERASER_RADIUS)));
+  };
+
+  const onPointerDownCapture = (e: React.PointerEvent) => {
+    lastPointer.current = e.pointerType;
+    downAt.current = { x: e.clientX, y: e.clientY };
+    if (editor) downSel.current = { from: editor.state.selection.from, to: editor.state.selection.to };
+    const isPen = e.pointerType === "pen";
+    if (!canDraw || (!isPen && !fingerDraw)) return;
+    if (e.button !== 0 && e.button !== -1) return;
+    // Drawing: keep the editor from moving the caret or selecting text.
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const [x, y] = toPage(e);
+    drawing.current = {
+      id: e.pointerId,
+      pts: [[x, y, isPen ? e.pressure || 0.5 : 0.5]],
+      pen: isPen,
+      erase: eraser,
+      erased: false,
+      x: e.clientX,
+      y: e.clientY,
+      t: tapClock(),
+    };
+    if (eraser) {
+      pushHistory();
+      eraseAt(x, y);
+    } else {
+      setLive({ pts: drawing.current.pts.slice(), pen: isPen });
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const cur = drawing.current;
+    if (!cur || cur.id !== e.pointerId) return;
+    const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
+    for (const ev of events.length ? events : [e.nativeEvent]) {
+      const [x, y] = toPage(ev);
+      if (cur.erase) eraseAt(x, y);
+      else cur.pts.push([x, y, cur.pen ? ev.pressure || 0.5 : 0.5]);
+    }
+    if (!cur.erase) setLive({ pts: cur.pts.slice(), pen: cur.pen });
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const cur = drawing.current;
+    if (!cur || cur.id !== e.pointerId) return;
+    drawing.current = null;
+    const now = tapClock();
+    const isTap = now - cur.t < 300 && Math.hypot(e.clientX - cur.x, e.clientY - cur.y) < 10;
+    const prevTap = lastInkTap.current;
+    lastInkTap.current = null;
+    if (
+      isTap &&
+      prevTap &&
+      now - prevTap.t < DOUBLE_TAP_MS &&
+      Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 40
+    ) {
+      // Double tap → choose the pen. The first tap's dot (or sticker) is taken back.
+      setLive(null);
+      if (cur.erase && !cur.erased) {
+        history.current.pop();
+        setUndoCount(history.current.length);
+      }
+      if (prevTap.strokeId && strokesRef.current.some((s) => s.id === prevTap.strokeId)) {
+        history.current.pop();
+        setUndoCount(history.current.length);
+        setInk(strokesRef.current.filter((s) => s.id !== prevTap.strokeId));
+      }
+      setEraser(false);
+      setPicker({ kind: "pen" });
+      return;
+    }
+    if (cur.erase) {
+      if (isTap) lastInkTap.current = { t: now, x: e.clientX, y: e.clientY, strokeId: null };
+      if (!cur.erased) {
+        history.current.pop();
+        setUndoCount(history.current.length);
+      }
+      return;
+    }
+    setLive(null);
+    const stroke: Stroke =
+      isTap && penStyles.includes("sticker")
+        ? { id: newId(), points: [cur.pts[0]], color: "#000", size: STAMP_SIZE, sticker: penSticker }
+        : { id: newId(), points: cur.pts, pen: cur.pen, ...pen };
+    pushHistory();
+    setInk([...strokesRef.current, stroke]);
+    if (isTap) lastInkTap.current = { t: now, x: e.clientX, y: e.clientY, strokeId: stroke.id };
+  };
+
+  // iOS Safari scrolls on stylus drags unless the touch itself is cancelled.
+  const fingerDrawRef = useRef(fingerDraw);
+  useEffect(() => {
+    fingerDrawRef.current = fingerDraw;
+  }, [fingerDraw]);
+  useEffect(() => {
+    const el = pageRef.current;
+    if (!el) return;
+    const block = (ev: TouchEvent) => {
+      const stylus = Array.from(ev.touches).some(
+        (t) => (t as Touch & { touchType?: string }).touchType === "stylus",
+      );
+      if (stylus || fingerDrawRef.current) ev.preventDefault();
+    };
+    el.addEventListener("touchstart", block, { passive: false });
+    el.addEventListener("touchmove", block, { passive: false });
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0) setPageSize({ w: width, h: height });
+    });
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("touchstart", block);
+      el.removeEventListener("touchmove", block);
+      ro.disconnect();
+    };
+  }, []);
+
+  const inkBottom = useMemo(() => {
+    let max = 0;
+    for (const s of strokes) for (const p of s.points) if (p[1] > max) max = p[1];
+    return max;
+  }, [strokes]);
+  const minPageHeight = (inkBottom / 1000) * pageSize.w + 160;
+
+  if (!valid) {
+    return (
+      <main className={css.empty}>
+        <p>날짜를 찾을 수 없어요.</p>
+        <Link href="/">달력으로</Link>
+      </main>
+    );
+  }
+
+  const month = date.slice(0, 7);
+  const viewH = (pageSize.h * 1000) / pageSize.w;
+  const highlighters = strokes.filter((s) => s.highlighter);
+  const inks = strokes.filter((s) => !s.highlighter);
+
+  // What the toolbar style chip would change right now.
+  const sel = editor && ready ? editor.state.selection : null;
+  const selForeign = sel && editor ? touchesForeign(editor.state, sel.from, sel.to, me) : null;
+  const chipRange = sel && !sel.empty && !selForeign ? { from: sel.from, to: sel.to } : null;
+  const chipStyles = chipRange && editor ? rangeStyles(editor, chipRange.from, chipRange.to).styles : current.styles;
+
+  const strikeAt = (pos: number) => {
+    if (!editor) return false;
+    const $p = editor.state.doc.resolve(Math.min(pos, editor.state.doc.content.size));
+    return !!$p.parent.attrs.struck;
+  };
+
+  const lockedLine = picker?.kind === "locked" && editor ? findLine(editor, picker.id) : null;
+  const rangeInfo = picker?.kind === "range" && editor ? rangeStyles(editor, picker.from, picker.to) : null;
+
+  return (
+    <main className={css.wrap}>
+      <header className={css.header}>
+        <Link className={css.back} href={`/?m=${month}`} data-tut="back">
+          ‹ {Number(month.slice(5))}월
+        </Link>
+        <div className={css.titleBox}>
+          <Link className={css.dayNav} href={`/day/${addDays(date, -1)}`} aria-label="전날">
+            ‹
+          </Link>
+          <h1 className={css.title}>{dayTitle(date)}</h1>
+          <Link className={css.dayNav} href={`/day/${addDays(date, 1)}`} aria-label="다음날">
+            ›
+          </Link>
+        </div>
+        <button
+          type="button"
+          className={`${css.save} ${dirty ? css.saveDirty : ""}`}
+          data-tut="save"
+          onClick={save}
+          disabled={!dirty}
+        >
+          {dirty ? "저장" : savedFlash ? "✓ 저장됨" : "저장됨"}
+        </button>
+      </header>
+
+      <div className={css.dayInfo} data-ui>
+        {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
+        {anniversariesOn(anns, date).map((a) => (
+          <span key={a.id} className={css.ann}>
+            {annEmoji(a.kind)} {a.title}
+            {a.calendar === "lunar" && <small> 음력</small>}
+          </span>
+        ))}
+        <button type="button" className={css.annAdd} onClick={() => setAnnOpen(true)}>
+          + 기념일
+        </button>
+      </div>
+
+      <div
+        ref={pageRef}
+        className={`${css.page} ${fingerDraw ? css.drawMode : ""} ${eraser ? css.eraseMode : ""} ${coaching ? css.withCoach : ""}`}
+        style={{ minHeight: `max(calc(100dvh - 64px), ${minPageHeight}px)` }}
+        onClick={onPageClick}
+        onPointerDownCapture={onPointerDownCapture}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      >
+        {anniversariesOn(anns, date)[0] && (
+          <span className={css.annBg} aria-hidden>
+            {annEmoji(anniversariesOn(anns, date)[0].kind)}
+          </span>
+        )}
+        <EditorContent editor={editor} className={`${css.editorWrap} ${ready ? "" : css.loading}`} />
+
+        <svg className={css.ink} viewBox={`0 0 1000 ${viewH}`} preserveAspectRatio="xMinYMin meet" aria-hidden>
+          <PencilGrain />
+          <g className={css.highlighters}>
+            {highlighters.map((s) => (
+              <InkPath key={s.id} s={s} />
+            ))}
+            {live && pen.highlighter && (
+              <path d={strokePath(live.pts, { ...pen, pen: live.pen }, false)} fill={pen.color} />
+            )}
+          </g>
+          {inks.map((s) => (
+            <InkPath key={s.id} s={s} />
+          ))}
+          {live && !pen.highlighter && (
+            <path
+              d={strokePath(live.pts, { ...pen, pen: live.pen }, false)}
+              fill={pen.color}
+              opacity={pen.pencil ? 0.75 : undefined}
+              filter={pen.pencil ? PENCIL_FILTER : undefined}
+            />
+          )}
+        </svg>
+      </div>
+
+      <div className={css.toolbar} data-ui>
+        {!selForeign && (
+          <button
+            type="button"
+            className={`${css.tool} ${css.styleChip}`}
+            // keep the caret / selection (and the phone keyboard) where it is
+            onPointerDown={(ev) => ev.preventDefault()}
+            onClick={() => sel && openPickerFor({ from: sel.from, to: sel.to })}
+            title={chipRange ? "선택한 글씨 스타일" : "앞으로 쓸 글씨 스타일"}
+          >
+            <span className={textStyleClass(chipStyles)}>가</span>
+            <span className={css.styleChipLabel}>
+              {chipRange ? "선택: " : ""}
+              {styleLabel(chipStyles.filter((s) => s !== "sticker"))}
+            </span>
+          </button>
+        )}
+        {canDraw && (
+        <>
+        <button
+          type="button"
+          className={css.tool}
+          onClick={() => setPicker({ kind: "pen" })}
+          aria-label="펜 스타일"
+          title="펜 스타일"
+        >
+          <span
+            className={css.penDot}
+            style={{ background: pen.color, width: pen.highlighter ? 18 : 10, opacity: pen.highlighter ? 0.7 : 1 }}
+          />
+          <span className={css.toolLabel}>펜</span>
+        </button>
+        <button
+          type="button"
+          className={`${css.tool} ${fingerDraw ? css.on : ""}`}
+          data-tut="draw"
+          onClick={() => setFingerDraw((v) => !v)}
+          aria-pressed={fingerDraw}
+          title="손가락·마우스로 필기 (펜슬은 항상 필기)"
+        >
+          ✍︎<span className={css.toolLabel}>손필기</span>
+        </button>
+        <button
+          type="button"
+          className={`${css.tool} ${eraser ? css.on : ""}`}
+          onClick={() => setEraser((v) => !v)}
+          aria-pressed={eraser}
+          title="지우개"
+        >
+          ⌫<span className={css.toolLabel}>지우개</span>
+        </button>
+        <button type="button" className={css.tool} onClick={undo} disabled={undoCount === 0} title="필기 되돌리기">
+          ↶
+        </button>
+        </>
+        )}
+      </div>
+
+      {picker?.kind === "pen" && (
+        <StylePicker
+          pen
+          title="펜 고르기"
+          subtitle="이미 그린 필기는 그대로예요. 필기하다가 두 번 톡톡 치면 언제든 이 창이 열려요."
+          styles={penStyles}
+          sticker={penSticker}
+          onChange={(styles, sticker) => {
+            setPenStyles(styles);
+            setPenSticker(sticker);
+          }}
+          onClose={closePicker}
+        />
+      )}
+
+      {picker?.kind === "current" && (
+        <StylePicker
+          title="앞으로 쓸 글씨 (최대 2개)"
+          subtitle="이미 쓴 글씨는 그대로예요. 단어를 두 번 탭하면 그 단어만, 드래그로 선택한 뒤 두 번 탭하면 선택한 만큼만 바뀌어요."
+          styles={current.styles}
+          sticker={current.sticker}
+          onChange={setCurrent}
+          struck={strikeAt(picker.at)}
+          onStrike={(v) => setStrike(picker.at, picker.at, v)}
+          onClose={closePicker}
+        />
+      )}
+
+      {picker?.kind === "range" && rangeInfo && (
+        <StylePicker
+          title="선택한 글씨 (최대 2개)"
+          styles={rangeInfo.styles}
+          sticker={rangeInfo.sticker ?? current.sticker}
+          onChange={(styles, sticker) => restyleRange(picker.from, picker.to, styles, sticker)}
+          struck={strikeAt(picker.from)}
+          onStrike={(v) => setStrike(picker.from, picker.to, v)}
+          onClose={closePicker}
+        />
+      )}
+
+      {picker?.kind === "locked" && lockedLine && isForeign(lockedLine.node, me) && (
+        <StylePicker
+          title="다른 사람이 쓴 줄"
+          styles={[]}
+          sticker="⭐"
+          locked
+          onChange={() => {}}
+          struck={!!lockedLine.node.attrs.struck}
+          onStrike={(v) => setStrike(lockedLine.pos + 1, lockedLine.pos + 1, v)}
+          onAddBelow={() => addLineBelow(picker.id)}
+          onClose={closePicker}
+        />
+      )}
+      {annOpen && (
+        <AnniversarySheet
+          date={date}
+          list={anns}
+          me={me}
+          onChange={changeAnns}
+          onClose={() => setAnnOpen(false)}
+        />
+      )}
+      {notice && (
+        <div className={css.notice} role="alert" data-ui>
+          {notice}
+        </div>
+      )}
+      <Tutorial page="day" overSheet={!!picker} />
+      <NameSetup />
+    </main>
+  );
+}

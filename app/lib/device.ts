@@ -1,0 +1,23 @@
+import { useSyncExternalStore } from "react";
+
+/**
+ * Handwriting is for tablets only (iPad + Apple Pencil, Android tablets).
+ * Phones and computers still show handwriting, they just can't draw.
+ * `?pad=1` in the address forces it on, for testing on a computer.
+ */
+function detectPad(): boolean {
+  if (new URLSearchParams(location.search).has("pad")) return true;
+  const touch = navigator.maxTouchPoints > 1;
+  const ua = navigator.userAgent;
+  // iPadOS Safari introduces itself as a Mac, but Macs have no touch screen.
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && touch)) return true;
+  return touch && Math.min(screen.width, screen.height) >= 600;
+}
+
+let cached: boolean | null = null;
+export const getPad = () => (cached ??= detectPad());
+const noop = () => () => {};
+
+export function useIsPad(): boolean {
+  return useSyncExternalStore(noop, getPad, () => false);
+}

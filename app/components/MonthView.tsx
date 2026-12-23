@@ -1,0 +1,185 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { WEEKDAYS, monthGrid, monthKey, parseMonth, todayKey } from "../lib/dates";
+import { styledKeyword } from "../lib/runs";
+import { lunarLabel } from "../lib/lunar";
+import { loadAnniversaries, loadDays } from "../lib/store";
+import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
+import { holidayName } from "../lib/holidays";
+import { setSetting, useSetting } from "../lib/settings";
+import { useAccount } from "../lib/account";
+import { watchCalendar } from "../lib/remote";
+import AccountSheet from "./AccountSheet";
+import { formatMinutes, parseTime } from "../lib/time";
+import type { DayDoc } from "../lib/types";
+import InkThumb from "./InkThumb";
+import NameSetup from "./NameSetup";
+import Tutorial from "./Tutorial";
+import { startTutorial } from "../lib/tutorial";
+import { textStyleClass } from "./textStyles";
+import css from "./MonthView.module.css";
+
+export default function MonthView() {
+  const params = useSearchParams();
+  const today = todayKey();
+  const [y, mi] = parseMonth(params.get("m")) ?? [Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1];
+  const cur = monthKey(y, mi);
+  const days = monthGrid(y, mi);
+  const [loaded, setLoaded] = useState<{ month: string; docs: Record<string, DayDoc> } | null>(null);
+  const docs = loaded?.month === cur ? loaded.docs : {};
+  const [anns, setAnns] = useState<Anniversary[]>([]);
+  const showLunar = useSetting("showLunar", true);
+  const acct = useAccount();
+  const source =
+    acct.status === "loading" ? "loading" : acct.status === "ready" && acct.calendarId ? acct.calendarId : "local";
+  const [rev, setRev] = useState(0); // bumped when someone changes something
+  const [accountOpen, setAccountOpen] = useState(false);
+
+  useEffect(() => {
+    if (source !== "loading") loadAnniversaries().then(setAnns);
+  }, [source, rev]);
+
+  // Shared schedule: refresh the month when anyone writes (a moment later, batched).
+  useEffect(() => {
+    if (source === "loading" || source === "local") return;
+    let t = 0;
+    const stop = watchCalendar(source, () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => setRev((r) => r + 1), 600);
+    });
+    return () => {
+      window.clearTimeout(t);
+      stop();
+    };
+  }, [source]);
+
+  useEffect(() => {
+    if (source === "loading") return;
+    let alive = true;
+    const [yy, mm] = parseMonth(cur)!;
+    loadDays(monthGrid(yy, mm)).then((d) => alive && setLoaded({ month: cur, docs: d }));
+    return () => {
+      alive = false;
+    };
+  }, [cur, source, rev]);
+
+  return (
+    <main className={css.wrap}>
+      <header className={css.header}>
+        <Link className={css.nav} href={`/?m=${monthKey(y, mi - 1)}`} aria-label="이전 달">
+          ‹
+        </Link>
+        <h1 className={css.title}>
+          {y}년 <b>{mi + 1}월</b>
+        </h1>
+        <Link className={css.nav} href={`/?m=${monthKey(y, mi + 1)}`} aria-label="다음 달">
+          ›
+        </Link>
+        {cur !== today.slice(0, 7) && (
+          <Link className={css.today} href="/">
+            오늘
+          </Link>
+        )}
+        <label className={css.switch} title="음력 날짜 표시">
+          <span>음력</span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={showLunar}
+            onChange={(e) => setSetting("showLunar", e.target.checked)}
+          />
+          <span className={css.track} aria-hidden />
+        </label>
+        <button
+          type="button"
+          className={`${css.account} ${acct.status === "ready" ? css.accountOn : ""}`}
+          onClick={() => setAccountOpen(true)}
+          aria-label="계정과 공유"
+          title="계정과 공유"
+        >
+          {acct.status === "ready" ? `👥 ${acct.calendars.find((c) => c.id === acct.calendarId)?.members.length ?? 1}` : "공유"}
+        </button>
+        <button type="button" className={css.help} onClick={startTutorial} aria-label="사용법 보기" title="사용법">
+          ?
+        </button>
+      </header>
+
+      <div className={css.weekdays}>
+        {WEEKDAYS.map((w, i) => (
+          <div key={w} className={i === 0 ? css.sun : i === 6 ? css.sat : ""}>
+            {w}
+          </div>
+        ))}
+      </div>
+
+      <div className={css.grid}>
+        {days.map((d, i) => {
+          const doc = docs[d];
+          const outside = d.slice(0, 7) !== cur;
+          const dow = i % 7;
+          return (
+            <Link
+              key={d}
+              href={`/day/${d}`}
+              data-today={d === today ? "" : undefined}
+              className={[
+                css.cell,
+                outside && css.outside,
+                d === today && css.isToday,
+                (dow === 0 || holidayName(d)) && css.sun,
+                dow === 6 && !holidayName(d) && css.sat,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <span className={css.numRow}>
+                <span className={css.num}>{Number(d.slice(8))}</span>
+                {showLunar && (
+                  <span className={css.lunar} title="음력">
+                    {lunarLabel(d)}
+                  </span>
+                )}
+              </span>
+              {holidayName(d) && <span className={css.holiday}>{holidayName(d)}</span>}
+              {anniversariesOn(anns, d).map((a, i) => (
+                <span key={a.id} className={css.ann}>
+                  {i === 0 && (
+                    <span className={css.annBg} aria-hidden>
+                      {annEmoji(a.kind)}
+                    </span>
+                  )}
+                  {a.title}
+                </span>
+              ))}
+              <ul className={css.keywords}>
+                {doc?.entries.map((e) => {
+                  const t = parseTime(e.text);
+                  const k = styledKeyword(e);
+                  return (
+                    <li key={e.id} className={e.struck ? css.struck : undefined}>
+                      {k.sticker}
+                      {t && <span className={css.time}>{formatMinutes(t.minutes)}</span>}
+                      {k.words.map((w, i) => (
+                        <span key={i}>
+                          {i > 0 && " "}
+                          <span className={textStyleClass(w.styles)}>{w.text}</span>
+                        </span>
+                      ))}
+                    </li>
+                  );
+                })}
+              </ul>
+              {doc && doc.strokes.length > 0 && <InkThumb strokes={doc.strokes} />}
+            </Link>
+          );
+        })}
+      </div>
+      <Tutorial page="month" />
+      <NameSetup />
+      {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
+    </main>
+  );
+}

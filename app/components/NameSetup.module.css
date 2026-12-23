@@ -1,0 +1,78 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(20, 20, 24, 0.45);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.card {
+  width: min(400px, 100%);
+  background: var(--surface);
+  border-radius: 18px;
+  padding: 22px 20px 18px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.title {
+  font-size: 19px;
+}
+
+.body {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.input {
+  font: inherit;
+  font-size: 17px; /* 16px+ keeps iOS from zooming in */
+  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  outline: none;
+}
+
+.input:focus {
+  border-color: var(--accent);
+}
+
+.preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  padding: 10px 12px;
+  background: var(--paper);
+  border-radius: 10px;
+}
+
+.chip {
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.ok {
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px;
+  border: 0;
+  border-radius: 12px;
+  padding: 13px;
+  background: var(--ink);
+  color: #fff;
+  cursor: pointer;
+}
+
+.ok:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

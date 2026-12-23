@@ -1,0 +1,129 @@
+.existing {
+  list-style: none;
+  margin: 4px 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.existing li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--paper);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-weight: 600;
+}
+
+.existing small {
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+.existing button {
+  border: 0;
+  background: none;
+  font-size: 16px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px;
+}
+
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+
+.kinds button {
+  font: inherit;
+  font-size: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 10px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.kindEmoji {
+  font-size: 24px;
+}
+
+.kinds .kindOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.title {
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  padding: 11px 13px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  outline: none;
+}
+
+.title:focus {
+  border-color: var(--accent);
+}
+
+.basis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 10px;
+  background: var(--paper);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 4px;
+}
+
+.basis button {
+  font: inherit;
+  font-size: 14px;
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  padding: 9px 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.basis .basisOn {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.basis button:disabled {
+  opacity: 0.4;
+}
+
+.basisNote {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 8px 2px 4px;
+}
+
+.repeatRow {
+  margin-top: 2px;
+}
+
+.close {
+  width: 100%;
+  font: inherit;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: 10px;
+  margin-top: 2px;
+  cursor: pointer;
+}

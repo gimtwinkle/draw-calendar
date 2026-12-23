@@ -1,0 +1,59 @@
+/* Styles combine: e.g. redBold + highlight = red bold text on a highlighter mark. */
+.normal {
+  font-weight: 400;
+}
+
+.bold {
+  font-weight: 800;
+}
+
+.redBold {
+  font-weight: 800;
+  color: var(--red);
+}
+
+.sub {
+  font-size: 0.78em;
+  color: var(--muted);
+}
+
+.redBold.sub {
+  color: var(--red);
+}
+
+.highlight {
+  background: linear-gradient(transparent 38%, var(--highlight) 38%, var(--highlight) 92%, transparent 92%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding: 0 0.15em;
+  border-radius: 2px;
+}
+
+/* ---- 글씨 ---- */
+.thin {
+  font-weight: 300;
+  color: #3b3e45;
+}
+
+/* ---- 꾸미기 ---- */
+.color-red { color: #e0262b; }
+.color-blue { color: #2a6fdb; }
+.color-green { color: #1f9d55; }
+.color-orange { color: #f08c00; }
+.color-purple { color: #8a4fd8; }
+.color-pink { color: #e64980; }
+
+/* colored pencil: diagonal shading under the lower part of the words */
+.pencil {
+  background-image: repeating-linear-gradient(
+    -55deg,
+    rgba(91, 141, 239, 0.55) 0 1.3px,
+    transparent 1.3px 3.2px
+  );
+  background-size: 100% 55%;
+  background-position: 0 92%;
+  background-repeat: no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding: 0 0.12em;
+}
