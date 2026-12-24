@@ -8,6 +8,7 @@ import { styledRest } from "../lib/runs";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
 import type { DayDoc } from "../lib/types";
 import { periodBg, periodsOn, type Period } from "../lib/period";
+import { shiftOf, type Shifts } from "../lib/shift";
 import InkThumb from "./InkThumb";
 import { textStyleClass } from "./textStyles";
 import SnapPager from "./SnapPager";
@@ -19,21 +20,36 @@ export default function WeekList({
   docs,
   anns,
   periods,
+  shifts,
   today,
+  flash,
   onWeek,
 }: {
   start: string;
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
   periods: Period[];
+  shifts: Shifts;
   today: string;
+  /** today's number blinks */
+  flash: boolean;
   onWeek: (start: string) => void;
 }) {
   return (
     <SnapPager
       at={start}
       onMove={(step) => onWeek(addDays(start, 7 * step))}
-      page={(n) => <WeekPage start={addDays(start, 7 * n)} docs={docs} anns={anns} periods={periods} today={today} />}
+      page={(n) => (
+        <WeekPage
+          start={addDays(start, 7 * n)}
+          docs={docs}
+          anns={anns}
+          periods={periods}
+          shifts={shifts}
+          today={today}
+          flash={flash}
+        />
+      )}
     />
   );
 }
@@ -47,13 +63,17 @@ function WeekPage({
   docs,
   anns,
   periods,
+  shifts,
   today,
+  flash,
 }: {
   start: string;
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
   periods: Period[];
+  shifts: Shifts;
   today: string;
+  flash: boolean;
 }) {
   const days = Array.from({ length: 9 }, (_, i) => addDays(start, i - 1));
 
@@ -77,6 +97,7 @@ function WeekPage({
               css.cell,
               outside && css.outside,
               d === today && css.today,
+              d === today && flash && css.flash,
               holiday && css.holidayCell,
               (dow === 0 || holiday) && css.sun,
               dow === 6 && !holiday && css.sat,
@@ -87,6 +108,11 @@ function WeekPage({
             <span className={css.top}>
               <span className={css.num}>{Number(d.slice(8))}</span>
               <span className={css.dow}>{WEEKDAYS[dow]}</span>
+              {shifts[d] && (
+                <span className={css.shift} style={{ background: shiftOf(shifts[d])?.color }}>
+                  {shiftOf(shifts[d])?.label}
+                </span>
+              )}
             </span>
             {(holiday || dayAnns.length > 0 || dayPeriods.length > 0) && (
               <span className={css.tags}>

@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavGestures } from "../lib/gestures";
 import { WEEKDAYS, addDays, fromKey, monthGrid, monthKey, parseMonth, todayKey, weekStart } from "../lib/dates";
 import { styledKeyword, styledRest } from "../lib/runs";
 import { useIsPhone } from "../lib/device";
-import TodayPanel from "./TodayPanel";
 import { lunarLabel } from "../lib/lunar";
-import { loadAnniversaries, loadDay, loadDays, loadPeriods, savePeriods } from "../lib/store";
+import { loadAnniversaries, loadDays, loadPeriods, loadShifts, savePeriods, saveShifts } from "../lib/store";
+import { SHIFTS, shiftOf, type ShiftKind, type Shifts } from "../lib/shift";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
 import { setSetting, useSetting } from "../lib/settings";
@@ -21,13 +21,13 @@ import type { DayDoc } from "../lib/types";
 import InkThumb from "./InkThumb";
 import NameSetup from "./NameSetup";
 import Tutorial from "./Tutorial";
-import { startTutorial } from "../lib/tutorial";
+import { startTutorial, tutorialEvent } from "../lib/tutorial";
 import { textStyleClass } from "./textStyles";
 import { setLayout, useLayout, useTheme } from "../lib/theme";
 import WeekList from "./WeekList";
 import SnapPager from "./SnapPager";
 import PeriodSheet from "./PeriodSheet";
-import { periodBg, weekSegments, type Period } from "../lib/period";
+import { dragged, periodBg, weekSegments, type Period } from "../lib/period";
 import { useRangeDrag } from "../lib/rangeDrag";
 import ThemeSheet from "./ThemeSheet";
 import { DayDecor, Scene } from "./YearEndDecor";
@@ -49,6 +49,14 @@ export default function MonthView() {
   const thisWeek = week === weekStart(today);
   // the calendar icon: already on this week (this month)? then it opens today's page
   const here = weekly ? thisWeek : cur === today.slice(0, 7);
+  // Back to this month (or week) from another: today's number blinks, to be found at a glance.
+  const [flash, setFlash] = useState(false);
+  const flashTimer = useRef(0);
+  const flashToday = () => {
+    setFlash(true);
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(false), 2400);
+  };
   // Every day loaded so far (this month, the ones above and below, the weeks around), for this schedule.
   const [cache, setCache] = useState<{ source: string; docs: Record<string, DayDoc> }>({ source: "", docs: {} });
   const [anns, setAnns] = useState<Anniversary[]>([]);
@@ -62,14 +70,54 @@ export default function MonthView() {
   const docs = cache.source === source ? cache.docs : {};
   const [accountOpen, setAccountOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [todayOpen, setTodayOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const festive = !!useTheme().festive;
 
   // Period schedules: drag across days to make one; tap its bar to change it.
   const [periods, setPeriods] = useState<Period[]>([]);
   const [periodSheet, setPeriodSheet] = useState<{ start: string; end: string; period?: Period } | null>(null);
-  const drag = useRangeDrag((start, end) => setPeriodSheet({ start, end }));
+  // Shift marks (주간·야간·비번·휴무): with 근무 on, tapping a day stamps it (dragging stamps a run of days).
+  const [shifts, setShifts] = useState<Shifts>({});
+  const [stamping, setStamping] = useState(false);
+  const [stamp, setStamp] = useState<ShiftKind | null>("day"); // null: 지우기
+  const markDays = (days: string[], kind: ShiftKind | null) => {
+    setShifts((old) => {
+      const next = { ...old };
+      for (const d of days) {
+        if (kind) next[d] = kind;
+        else delete next[d];
+      }
+      return next;
+    });
+    void saveShifts(Object.fromEntries(days.map((d) => [d, kind])));
+  };
+  // one tap: the picked mark, or off again if the day already has it
+  const stampDay = (d: string) => markDays([d], stamp && shifts[d] !== stamp ? stamp : null);
+
+  const drag = useRangeDrag({
+    onPick: (start, end) => {
+      if (!stamping) {
+        tutorialEvent("period-sheet");
+        return setPeriodSheet({ start, end });
+      }
+      const days: string[] = [];
+      for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+      markDays(days, stamp);
+    },
+    // a bar dragged along (moved) or by an end (stretched or shrunk)
+    onBar: ({ id, grip, from, to }) => {
+      const p = periods.find((x) => x.id === id);
+      if (!p) return;
+      const q = dragged(p, grip, from, to);
+      if (q.start === p.start && q.end === p.end) return;
+      keepPeriods(periods.map((x) => (x.id === id ? q : x)));
+      tutorialEvent("period-dragged");
+    },
+  });
+  // while a bar is dragged, it shows where it would land
+  const shownPeriods = drag.bar
+    ? periods.map((p) => (p.id === drag.bar!.id ? dragged(p, drag.bar!.grip, drag.bar!.from, drag.bar!.to) : p))
+    : periods;
   const picked = drag.range && {
     from: drag.range.a < drag.range.b ? drag.range.a : drag.range.b,
     to: drag.range.a < drag.range.b ? drag.range.b : drag.range.a,
@@ -113,6 +161,10 @@ export default function MonthView() {
     if (source !== "loading") loadPeriods().then(setPeriods);
   }, [source, rev]);
 
+  useEffect(() => {
+    if (source !== "loading") loadShifts().then(setShifts);
+  }, [source, rev]);
+
   // Shared schedule: refresh the month when anyone writes (a moment later, batched).
   useEffect(() => {
     if (source === "loading" || source === "local") return;
@@ -126,17 +178,6 @@ export default function MonthView() {
       stop();
     };
   }, [source]);
-
-  // Phones: today's page, for the strip under the month.
-  const [todayDoc, setTodayDoc] = useState<{ day: string; doc: DayDoc } | null>(null);
-  useEffect(() => {
-    if (!isPhone || source === "loading") return;
-    let alive = true;
-    loadDay(today).then((doc) => alive && setTodayDoc({ day: today, doc }));
-    return () => {
-      alive = false;
-    };
-  }, [isPhone, source, rev, today]);
 
   // The tour walks through the month grid.
   const tutorial = () => {
@@ -153,9 +194,6 @@ export default function MonthView() {
           href={weekly ? `/?w=${addDays(week, -7)}` : `/?m=${monthKey(y, mi - 1)}`}
           aria-label={weekly ? "지난주" : "이전 달"}
         >
-          ‹
-        </Link>
-        <Link className={`${css.back} ${css.phoneOnly}`} href={`/year?y=${y}`} aria-label="한 해 보기">
           ‹
         </Link>
         {/* Year and month are pickers (the phone's own wheel); the year one can also open the whole year. */}
@@ -214,24 +252,68 @@ export default function MonthView() {
           />
           <span className={css.track} aria-hidden />
         </label>
+        {/* 근무: stamp 주간·야간·비번·휴무 on the days right here */}
+        <button
+          type="button"
+          className={`${css.iconBtn} ${stamping ? css.iconOn : ""}`}
+          aria-pressed={stamping}
+          aria-label="근무"
+          title="근무 표시"
+          data-tut="shift"
+          onClick={() => {
+            setLayout("grid");
+            if (!stamping) tutorialEvent("shift-on");
+            setStamping(!stamping);
+          }}
+        >
+          {/* a calendar with a person on it: who works which day */}
+          <svg viewBox="0 0 64 64" fill="none" aria-hidden>
+            <g stroke="currentColor" strokeWidth="4.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M29 52H15a9 9 0 0 1-9-9V17a9 9 0 0 1 9-9h34a9 9 0 0 1 9 9v10" />
+              <path d="M19 2.5v11M44 2.5v11" />
+            </g>
+            <g fill="#D8CBC6">
+              <rect x="15" y="20" width="9" height="9" rx="2.5" />
+              <rect x="28" y="20" width="9" height="9" rx="2.5" />
+              <rect x="41" y="20" width="9" height="9" rx="2.5" />
+              <rect x="15" y="33" width="9" height="9" rx="2.5" />
+              <rect x="28" y="33" width="9" height="9" rx="2.5" />
+            </g>
+            <g fill="#FFD1C8" stroke="#FF7465" strokeWidth="4" strokeLinejoin="round">
+              <circle cx="48" cy="38" r="7" />
+              <path d="M36 58v-2a9 9 0 0 1 9-9h6a9 9 0 0 1 9 9v2a2 2 0 0 1-2 2H38a2 2 0 0 1-2-2Z" />
+            </g>
+          </svg>
+        </button>
         {/* back to this month (주: this week), or when already there, today's page */}
         <Link
           className={css.iconBtn}
           href={here ? `/day/${today}` : "/"}
+          onClick={() => !here && flashToday()}
           aria-label={here ? "오늘 쓰기" : weekly ? "이번 주로" : "이번 달로"}
           title={here ? "오늘 쓰기" : weekly ? "이번 주로" : "이번 달로"}
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            aria-hidden
-          >
-            <rect x="3.5" y="5" width="17" height="15.5" rx="3.5" />
-            <path d="M3.5 10h17M8 3v4M16 3v4" />
-            <circle cx="12" cy="15" r="1.3" fill="currentColor" stroke="none" />
+          {/* a calendar, and a tap on one of its days */}
+          <svg viewBox="0 0 64 64" fill="none" aria-hidden>
+            <g stroke="currentColor" strokeWidth="4.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M36 54H13a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8h35a8 8 0 0 1 8 8v19" />
+              <path d="M18 3v12M43 3v12" />
+            </g>
+            <g fill="#D8CBC6">
+              <rect x="13" y="23" width="7" height="7" rx="2.5" />
+              <rect x="25" y="23" width="7" height="7" rx="2.5" />
+              <rect x="13" y="34" width="7" height="7" rx="2.5" />
+              <rect x="13" y="45" width="7" height="7" rx="2.5" />
+            </g>
+            <circle cx="38" cy="39" r="7" fill="#FF7465" />
+            <path d="m42 26 1-4m5 8 4-3m-2 9 5-1" stroke="#FF7465" strokeWidth="2.5" strokeLinecap="round" />
+            <path
+              d="M41 41a2 2 0 0 1 2.6-2.1l17 7a2 2 0 0 1-.1 3.8l-7.8 2.8-2.8 7.8a2 2 0 0 1-3.8.1z"
+              fill="#FF7465"
+              stroke="#fff"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
           </svg>
         </Link>
         <button
@@ -307,6 +389,17 @@ export default function MonthView() {
                 className={css.menuItem}
                 onClick={() => {
                   setMenuOpen(false);
+                  setLayout("grid");
+                  setStamping(true);
+                }}
+              >
+                근무 입력
+              </button>
+              <button
+                type="button"
+                className={css.menuItem}
+                onClick={() => {
+                  setMenuOpen(false);
                   setThemeOpen(true);
                 }}
               >
@@ -329,24 +422,30 @@ export default function MonthView() {
 
       {/* 월 · 주: the month grid, or one week at a time */}
       {!festive && (
-        <nav className={css.tabs} aria-label="보기">
-          {(
-            [
-              ["grid", "월"],
-              ["week", "주"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`${css.tab} ${layout === id ? css.tabOn : ""}`}
-              aria-pressed={layout === id}
-              onClick={() => setLayout(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
+        <div className={css.tabRow}>
+          <nav className={css.tabs} aria-label="보기">
+            {(
+              [
+                ["grid", "월"],
+                ["week", "주"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`${css.tab} ${layout === id ? css.tabOn : ""}`}
+                aria-pressed={layout === id}
+                data-tut={id === "week" ? "week" : undefined}
+                onClick={() => {
+                  setLayout(id);
+                  if (id === "week") tutorialEvent("layout-week");
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        </div>
       )}
 
       {weekly ? (
@@ -355,9 +454,14 @@ export default function MonthView() {
           docs={docs}
           anns={anns}
           periods={periods}
+          shifts={shifts}
           today={today}
+          flash={flash}
           // scrolled a page up or down: that week becomes the one in the address
-          onWeek={(w) => router.replace(`/?w=${w}`, { scroll: false })}
+          onWeek={(w) => {
+            router.replace(`/?w=${w}`, { scroll: false });
+            tutorialEvent("page-moved");
+          }}
         />
       ) : (
         <>
@@ -372,15 +476,36 @@ export default function MonthView() {
           {/* drag up for next month, down for last month; letting go snaps to a whole month */}
           <SnapPager
             at={cur}
-            onMove={(step) => router.replace(`/?m=${monthKey(y, mi + step)}`, { scroll: false })}
+            onMove={(step) => {
+              router.replace(`/?m=${monthKey(y, mi + step)}`, { scroll: false });
+              tutorialEvent("page-moved");
+            }}
             page={(n) => {
               const month = monthKey(y, mi + n);
               const [py, pm] = parseMonth(month)!;
               const grid = monthGrid(py, pm);
               // each week row: its period bars, and how many lanes the days keep free for them
-              const rows = Array.from({ length: 6 }, (_, r) => weekSegments(periods, grid.slice(r * 7, r * 7 + 7)));
+              const rows = Array.from({ length: 6 }, (_, r) =>
+                weekSegments(shownPeriods, grid.slice(r * 7, r * 7 + 7)),
+              );
               return (
-                <div className={css.grid} {...(n === 0 ? drag.handlers : {})}>
+                <div
+                  className={`${css.grid} ${stamping ? css.stamping : ""}`}
+                  {...(n === 0
+                    ? {
+                        ...drag.handlers,
+                        // 근무: a tap stamps the day instead of opening it
+                        onClickCapture: (e: React.MouseEvent) => {
+                          drag.handlers.onClickCapture(e);
+                          if (!stamping || e.defaultPrevented) return;
+                          const d = (e.target as HTMLElement).closest<HTMLElement>("[data-date]")?.dataset.date;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (d) stampDay(d);
+                        },
+                      }
+                    : {})}
+                >
                   {grid.map((d, i) => {
                     const doc = docs[d];
                     const outside = d.slice(0, 7) !== month;
@@ -399,6 +524,7 @@ export default function MonthView() {
                           n === 0 && picked && picked.from <= d && d <= picked.to && css.picked,
                           outside && css.outside,
                           d === today && css.isToday,
+                          d === today && flash && css.flash,
                           (dow === 0 || holidayName(d)) && css.sun,
                           holidayName(d) && !outside && css.holidayCell,
                           festive && d.endsWith("-12-25") && css.christmas,
@@ -465,6 +591,12 @@ export default function MonthView() {
                         </ul>
                         {doc && doc.strokes.length > 0 && <InkThumb strokes={doc.strokes} />}
                         {festive && !outside && <DayDecor date={d} />}
+                        {shifts[d] && (
+                          <span className={css.shift} style={{ background: shiftOf(shifts[d])?.color }}>
+                            <span className={css.phoneOnly}>{shiftOf(shifts[d])?.short}</span>
+                            <span className={css.wideOnly}>{shiftOf(shifts[d])?.label}</span>
+                          </span>
+                        )}
                       </Link>
                     );
                   })}
@@ -473,7 +605,13 @@ export default function MonthView() {
                       <button
                         key={`${g.period.id}-${r}`}
                         type="button"
-                        className={[css.bar, g.fromBefore && css.barFromBefore, g.goesOn && css.barGoesOn]
+                        data-bar={g.period.id}
+                        className={[
+                          css.bar,
+                          g.fromBefore && css.barFromBefore,
+                          g.goesOn && css.barGoesOn,
+                          drag.bar?.id === g.period.id && css.barDragging,
+                        ]
                           .filter(Boolean)
                           .join(" ")}
                         style={
@@ -487,8 +625,13 @@ export default function MonthView() {
                         onClick={() => setPeriodSheet({ start: g.period.start, end: g.period.end, period: g.period })}
                         tabIndex={n === 0 ? undefined : -1}
                       >
-                        {/* the title where the bar starts, and again at the start of each row it carries on into */}
-                        {g.period.title}
+                        {/* its ends: drag one to stretch or shrink the period */}
+                        {!g.fromBefore && (
+                          <span className={`${css.grip} ${css.gripStart}`} data-grip="start" aria-hidden />
+                        )}
+                        {/* the title, at the start of each row the bar runs in */}
+                        <span className={css.barTitle}>{g.period.title}</span>
+                        {!g.goesOn && <span className={`${css.grip} ${css.gripEnd}`} data-grip="end" aria-hidden />}
                       </button>
                     )),
                   )}
@@ -498,16 +641,44 @@ export default function MonthView() {
           />
         </>
       )}
-      {isPhone && (
-        <TodayPanel
-          date={today}
-          doc={todayDoc?.day === today ? todayDoc.doc : undefined}
-          open={todayOpen}
-          onOpenChange={setTodayOpen}
-          festive={festive}
-        />
+      {stamping && (
+        <div className={css.stampBar} role="toolbar" aria-label="근무 입력" data-ui>
+          <p className={css.stampHint}>날짜를 누르면 표시돼요 · 끌면 여러 날 한 번에</p>
+          <div className={css.stamps} data-tut="stamps">
+            {SHIFTS.map((t) => (
+              <button
+                key={t.kind}
+                type="button"
+                className={`${css.stampChip} ${stamp === t.kind ? css.stampOn : ""}`}
+                style={{ background: t.color }}
+                aria-pressed={stamp === t.kind}
+                onClick={() => setStamp(t.kind)}
+              >
+                {t.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`${css.stampChip} ${css.stampErase} ${stamp === null ? css.stampOn : ""}`}
+              aria-pressed={stamp === null}
+              onClick={() => setStamp(null)}
+            >
+              지우기
+            </button>
+            <button
+              type="button"
+              className={css.stampDone}
+              onClick={() => {
+                setStamping(false);
+                tutorialEvent("shift-done");
+              }}
+            >
+              완료
+            </button>
+          </div>
+        </div>
       )}
-      <Tutorial page="month" overSheet={accountOpen || todayOpen || themeOpen || !!periodSheet} />
+      <Tutorial page="month" overSheet={accountOpen || themeOpen || !!periodSheet || stamping} />
       <NameSetup />
       {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
       {themeOpen && <ThemeSheet onClose={() => setThemeOpen(false)} />}
@@ -516,7 +687,10 @@ export default function MonthView() {
           start={periodSheet.start}
           end={periodSheet.end}
           period={periodSheet.period}
-          onSave={(p) => keepPeriods([...periods.filter((x) => x.id !== p.id), p])}
+          onSave={(p) => {
+            keepPeriods([...periods.filter((x) => x.id !== p.id), p]);
+            tutorialEvent("period-saved");
+          }}
           onRemove={(id) => keepPeriods(periods.filter((x) => x.id !== id))}
           onClose={() => setPeriodSheet(null)}
         />
