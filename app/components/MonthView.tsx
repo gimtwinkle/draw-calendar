@@ -56,12 +56,11 @@ export default function MonthView() {
   const cards = useLayout() === "list2";
   const festive = !!useTheme().festive;
 
-  // Sideways: the month before / after. Up and down: the same month a year later / earlier.
-  // Pinching in: out to the year.
+  // Sideways or up and down: the month after / before (swipe up or left = next). Pinching in: out to the year.
   const router = useRouter();
   useNavGestures({
     onSwipe: (dir) => {
-      const step = dir === "left" ? 1 : dir === "right" ? -1 : dir === "up" ? 12 : -12;
+      const step = dir === "left" || dir === "up" ? 1 : -1;
       router.push(`/?m=${monthKey(y, mi + step)}`);
     },
     onPinchIn: () => router.push(`/year?y=${y}`),
@@ -113,11 +112,47 @@ export default function MonthView() {
         <Link className={`${css.nav} ${css.wideOnly}`} href={`/?m=${monthKey(y, mi - 1)}`} aria-label="이전 달">
           ‹
         </Link>
+        {/* Year and month are pickers (the phone's own wheel); the year one can also open the whole year. */}
         <h1 className={css.title}>
-          <Link className={css.year} href={`/year?y=${y}`} title="한 해 보기">
-            {y}년
-          </Link>{" "}
-          <b>{mi + 1}월</b>
+          <label className={css.pick}>
+            <span className={css.year}>{y}년</span>
+            <span className={css.caret} aria-hidden>
+              ▾
+            </span>
+            <select
+              aria-label="연도 고르기"
+              value={y}
+              onChange={(e) =>
+                e.target.value === "all"
+                  ? router.push(`/year?y=${y}`)
+                  : router.push(`/?m=${monthKey(Number(e.target.value), mi)}`)
+              }
+            >
+              {Array.from({ length: 21 }, (_, i) => y - 10 + i).map((yy) => (
+                <option key={yy} value={yy}>
+                  {yy}년
+                </option>
+              ))}
+              <option value="all">한 해 달력 보기</option>
+            </select>
+          </label>
+          <label className={css.pick}>
+            <b>{mi + 1}월</b>
+            <span className={css.caret} aria-hidden>
+              ▾
+            </span>
+            <select
+              aria-label="월 고르기"
+              value={mi}
+              onChange={(e) => router.push(`/?m=${monthKey(y, Number(e.target.value))}`)}
+            >
+              {Array.from({ length: 12 }, (_, i) => (
+                <option key={i} value={i}>
+                  {i + 1}월
+                </option>
+              ))}
+            </select>
+          </label>
         </h1>
         <Link className={`${css.nav} ${css.wideOnly}`} href={`/?m=${monthKey(y, mi + 1)}`} aria-label="다음 달">
           ›
