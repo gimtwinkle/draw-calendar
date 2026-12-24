@@ -5,16 +5,18 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useNavGestures } from "../lib/gestures";
 import { WEEKDAYS, monthGrid, monthKey, parseMonth, todayKey } from "../lib/dates";
-import { styledKeyword } from "../lib/runs";
+import { styledKeyword, styledRest } from "../lib/runs";
+import { useIsPhone } from "../lib/device";
+import TodayPanel from "./TodayPanel";
 import { lunarLabel } from "../lib/lunar";
-import { loadAnniversaries, loadDays } from "../lib/store";
+import { loadAnniversaries, loadDay, loadDays } from "../lib/store";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
 import { setSetting, useSetting } from "../lib/settings";
 import { useAccount } from "../lib/account";
 import { watchCalendar } from "../lib/remote";
 import AccountSheet from "./AccountSheet";
-import { formatMinutes, parseTime } from "../lib/time";
+import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
 import type { DayDoc } from "../lib/types";
 import InkThumb from "./InkThumb";
 import NameSetup from "./NameSetup";
@@ -32,12 +34,15 @@ export default function MonthView() {
   const [loaded, setLoaded] = useState<{ month: string; docs: Record<string, DayDoc> } | null>(null);
   const docs = loaded?.month === cur ? loaded.docs : {};
   const [anns, setAnns] = useState<Anniversary[]>([]);
-  const showLunar = useSetting("showLunar", true);
+  const isPhone = useIsPhone();
+  // 음력 is off on phones unless switched on; small cells have no room for it.
+  const showLunar = useSetting("showLunar", !isPhone);
   const acct = useAccount();
   const source =
     acct.status === "loading" ? "loading" : acct.status === "ready" && acct.calendarId ? acct.calendarId : "local";
   const [rev, setRev] = useState(0); // bumped when someone changes something
   const [accountOpen, setAccountOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // Sideways: the month before / after. Up and down: the same month a year later / earlier.
   // Pinching in: out to the year.
@@ -68,6 +73,17 @@ export default function MonthView() {
     };
   }, [source]);
 
+  // Phones: today's page, for the strip under the month.
+  const [todayDoc, setTodayDoc] = useState<{ day: string; doc: DayDoc } | null>(null);
+  useEffect(() => {
+    if (!isPhone || source === "loading") return;
+    let alive = true;
+    loadDay(today).then((doc) => alive && setTodayDoc({ day: today, doc }));
+    return () => {
+      alive = false;
+    };
+  }, [isPhone, source, rev, today]);
+
   useEffect(() => {
     if (source === "loading") return;
     let alive = true;
@@ -81,16 +97,16 @@ export default function MonthView() {
   return (
     <main className={css.wrap}>
       <header className={css.header}>
-        <Link className={css.nav} href={`/?m=${monthKey(y, mi - 1)}`} aria-label="이전 달">
+        <Link className={`${css.nav} ${css.wideOnly}`} href={`/?m=${monthKey(y, mi - 1)}`} aria-label="이전 달">
           ‹
         </Link>
         <h1 className={css.title}>
-          <Link href={`/year?y=${y}`} title="한 해 보기">
+          <Link className={css.year} href={`/year?y=${y}`} title="한 해 보기">
             {y}년
           </Link>{" "}
           <b>{mi + 1}월</b>
         </h1>
-        <Link className={css.nav} href={`/?m=${monthKey(y, mi + 1)}`} aria-label="다음 달">
+        <Link className={`${css.nav} ${css.wideOnly}`} href={`/?m=${monthKey(y, mi + 1)}`} aria-label="다음 달">
           ›
         </Link>
         {cur !== today.slice(0, 7) && (
@@ -98,7 +114,7 @@ export default function MonthView() {
             오늘
           </Link>
         )}
-        <label className={css.switch} title="음력 날짜 표시">
+        <label className={`${css.switch} ${css.wideOnly}`} title="음력 날짜 표시">
           <span>음력</span>
           <input
             type="checkbox"
@@ -117,9 +133,51 @@ export default function MonthView() {
         >
           {acct.status === "ready" ? `👥 ${acct.calendars.find((c) => c.id === acct.calendarId)?.members.length ?? 1}` : "공유"}
         </button>
-        <button type="button" className={css.help} onClick={startTutorial} aria-label="사용법 보기" title="사용법">
+        <button
+          type="button"
+          className={`${css.help} ${css.wideOnly}`}
+          onClick={startTutorial}
+          aria-label="사용법 보기"
+          title="사용법"
+        >
           ?
         </button>
+        {/* phones: 음력 and 사용법 tucked into one menu */}
+        <button
+          type="button"
+          className={`${css.help} ${css.phoneOnly}`}
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-label="더 보기"
+          aria-expanded={menuOpen}
+        >
+          ⋯
+        </button>
+        {menuOpen && (
+          <div className={css.menuCatch} onClick={() => setMenuOpen(false)} data-nogesture>
+            <div className={css.menu} onClick={(e) => e.stopPropagation()}>
+              <label className={css.switch}>
+                <span>음력 날짜</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={showLunar}
+                  onChange={(e) => setSetting("showLunar", e.target.checked)}
+                />
+                <span className={css.track} aria-hidden />
+              </label>
+              <button
+                type="button"
+                className={css.menuItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  startTutorial();
+                }}
+              >
+                사용법 보기
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       <div className={css.weekdays}>
@@ -170,19 +228,31 @@ export default function MonthView() {
                 </span>
               ))}
               <ul className={css.keywords}>
-                {doc?.entries.map((e) => {
+                {sortKeepingFixes(doc?.entries ?? []).map((e) => {
                   const t = parseTime(e.text);
                   const k = styledKeyword(e);
                   return (
                     <li key={e.id} className={e.struck ? css.struck : undefined}>
-                      {k.sticker}
-                      {t && <span className={css.time}>{formatMinutes(t.minutes)}</span>}
-                      {k.words.map((w, i) => (
-                        <span key={i}>
-                          {i > 0 && " "}
-                          <span className={textStyleClass(w.styles)}>{w.text}</span>
-                        </span>
-                      ))}
+                      {/* wide screens: time + a two-word keyword */}
+                      <span className={css.wideOnly}>
+                        {k.sticker}
+                        {t && <span className={css.time}>{formatMinutes(t.minutes)}</span>}
+                        {k.words.map((w, i) => (
+                          <span key={i}>
+                            {i > 0 && " "}
+                            <span className={textStyleClass(w.styles)}>{w.text}</span>
+                          </span>
+                        ))}
+                      </span>
+                      {/* phones: the line without its time, as much as fits */}
+                      <span className={css.phoneOnly}>
+                        {styledRest(e).map((r, i) => (
+                          <span key={i} className={textStyleClass(r.styles)}>
+                            {r.styles.includes("sticker") && r.sticker}
+                            {r.text}
+                          </span>
+                        ))}
+                      </span>
                     </li>
                   );
                 })}
@@ -192,6 +262,7 @@ export default function MonthView() {
           );
         })}
       </div>
+      {isPhone && <TodayPanel date={today} doc={todayDoc?.day === today ? todayDoc.doc : undefined} />}
       <Tutorial page="month" />
       <NameSetup />
       {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}

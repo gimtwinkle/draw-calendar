@@ -21,3 +21,15 @@ const noop = () => () => {};
 export function useIsPad(): boolean {
   return useSyncExternalStore(noop, getPad, () => false);
 }
+
+/** Phone-sized screen (the narrow layout). */
+const PHONE = "(max-width: 699px)";
+const watchPhone = (l: () => void) => {
+  const m = window.matchMedia(PHONE);
+  m.addEventListener("change", l);
+  return () => m.removeEventListener("change", l);
+};
+
+export function useIsPhone(): boolean {
+  return useSyncExternalStore(watchPhone, () => window.matchMedia(PHONE).matches, () => false);
+}
