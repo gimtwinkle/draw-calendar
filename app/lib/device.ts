@@ -33,3 +33,6 @@ const watchPhone = (l: () => void) => {
 export function useIsPhone(): boolean {
   return useSyncExternalStore(watchPhone, () => window.matchMedia(PHONE).matches, () => false);
 }
+
+/** Same as useIsPhone, outside React. */
+export const getPhone = () => typeof window !== "undefined" && window.matchMedia(PHONE).matches;
