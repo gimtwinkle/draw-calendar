@@ -6,7 +6,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addDays, addMonthsKeepDay, dayTitle, fromKey } from "../lib/dates";
+import { addDays, dayTitle, fromKey } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
 import { useIsPad } from "../lib/device";
@@ -749,15 +749,13 @@ export default function DayView() {
   }, []);
 
   // ---------- finger gestures ----------
-  // Sideways: the day before / after. Up and down: the same day in the next / previous month.
-  // Pinching in: out to the month.
+  // Up or left: the next day; down or right: the day before. Pinching in: out to the month.
   const router = useRouter();
   useNavGestures({
     disabled: () => !valid || fingerDrawRef.current || drawing.current !== null,
     onSwipe: (dir) => {
-      const to =
-        dir === "left" ? addDays(date, 1) : dir === "right" ? addDays(date, -1) : addMonthsKeepDay(date, dir === "up" ? 1 : -1);
-      router.push(`/day/${to}`);
+      tutorialEvent("swipe-day");
+      router.push(`/day/${addDays(date, dir === "up" || dir === "left" ? 1 : -1)}`);
     },
     onPinchIn: () => router.push(`/?m=${date.slice(0, 7)}`),
   });

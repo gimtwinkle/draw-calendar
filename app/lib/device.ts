@@ -34,5 +34,8 @@ export function useIsPhone(): boolean {
   return useSyncExternalStore(watchPhone, () => window.matchMedia(PHONE).matches, () => false);
 }
 
+/** A touch screen (phones, tablets): swiping works. */
+export const getTouch = () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+
 /** Same as useIsPhone, outside React. */
 export const getPhone = () => typeof window !== "undefined" && window.matchMedia(PHONE).matches;
