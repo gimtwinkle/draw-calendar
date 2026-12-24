@@ -1,3 +1,4 @@
+import { parseTime } from "./time";
 import { keywordOf } from "./keywords";
 import type { Entry, Run, StyleKey } from "./types";
 
@@ -30,4 +31,25 @@ export function styledKeyword(e: Entry): { words: { text: string; styles: StyleK
     });
   const sticker = runs.find((r) => r.styles.includes("sticker"))?.sticker;
   return { words, sticker };
+}
+
+/** The line without its time ("3시 엄마랑 병원" → "엄마랑 병원"), each piece keeping its style. */
+export function styledRest(e: Entry): Run[] {
+  const runs = runsOf(e);
+  const t = parseTime(e.text);
+  if (!t) return runs;
+  const cutFrom = e.text.indexOf(t.match);
+  const cutTo = cutFrom + t.match.length;
+  const out: Run[] = [];
+  let pos = 0;
+  for (const r of runs) {
+    const start = pos;
+    pos += r.text.length;
+    const before = r.text.slice(0, Math.max(0, Math.min(pos, cutFrom) - start));
+    const after = r.text.slice(Math.max(0, cutTo - start));
+    const text = pos <= cutFrom || start >= cutTo ? r.text : before + after;
+    if (text) out.push({ ...r, text });
+  }
+  if (out[0]) out[0] = { ...out[0], text: out[0].text.trimStart() };
+  return out.filter((r) => r.text);
 }

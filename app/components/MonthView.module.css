@@ -427,3 +427,92 @@
     font-size: 13px;
   }
 }
+
+/* ---------- phones vs. wider screens ---------- */
+@media (min-width: 700px) {
+  .phoneOnly {
+    display: none !important;
+  }
+}
+
+@media (max-width: 699px) {
+  .wideOnly {
+    display: none !important;
+  }
+
+  /* a clean top row: "2026년 12월" on the left, buttons on the right */
+  .header {
+    padding: 2px 2px 8px;
+    gap: 6px;
+  }
+  .title {
+    margin: 0 auto 0 4px;
+    font-size: 22px;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .year {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .today,
+  .account,
+  .help {
+    margin-left: 0;
+  }
+
+  /* the month takes 5 parts, today's strip 1 */
+  .grid {
+    flex: 5 1 0;
+  }
+
+  /* one line per entry, as much as the cell's width shows */
+  .keywords li {
+    text-overflow: clip;
+  }
+}
+
+/* the ⋯ menu on phones */
+.menuCatch {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.menu {
+  position: absolute;
+  top: calc(52px + env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  min-width: 180px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.menu .switch {
+  margin: 0;
+  padding: 10px;
+  justify-content: space-between;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.menuItem {
+  text-align: left;
+  padding: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.menuItem:active {
+  background: var(--line-soft);
+}
