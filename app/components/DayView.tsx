@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addDays, dayTitle, fromKey } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
-import { useIsPad } from "../lib/device";
+import { getPhone, useIsPad, useIsTouch } from "../lib/device";
 import { myId, myName, useMyName } from "../lib/me";
 import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
@@ -316,6 +316,12 @@ export default function DayView() {
   const [follow, setFollow] = useState<{ top: number; right: number } | null>(null);
   /** where 저장 was tapped, for a moment of "✓ 저장됨" there */
   const [savedAt, setSavedAt] = useState<{ top: number; right: number } | null>(null);
+  // Computers save with ⌘/Ctrl+S, so the floating 저장 button is for touch screens only.
+  const touch = useIsTouch();
+  const followNow = useRef(follow);
+  useEffect(() => {
+    followNow.current = follow;
+  });
   const lastWrite = useRef<"text" | "ink">("text");
   const followTimer = useRef(0);
   const followShownAt = useRef(0);
@@ -387,6 +393,14 @@ export default function DayView() {
   const placeFollow = useCallback(() => {
     const page = pageRef.current;
     if (!page || !editor || editor.isDestroyed || !dirtyRef.current) return setFollow(null);
+    const vv = window.visualViewport;
+    const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    // Phones: always in the bottom-right corner of what shows (above the keyboard when it is open).
+    if (getPhone()) {
+      setFollow({ top: Math.round(visibleBottom - 20 - FOLLOW_H), right: 16 });
+      followShownAt.current = performance.now();
+      return;
+    }
     const pr = page.getBoundingClientRect();
     const edge = pr.right - 10; // the button's right edge
     let top: number;
@@ -417,9 +431,8 @@ export default function DayView() {
         top = fits(tail.right) ? tail.mid - FOLLOW_H / 2 : tail.bottom + 6;
       }
     }
-    const vv = window.visualViewport;
     const viewTop = (topRef.current?.getBoundingClientRect().bottom ?? 0) + 8;
-    const viewBottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 76; // above the toolbar / keyboard
+    const viewBottom = visibleBottom - 76; // above the toolbar / keyboard
     setFollow({
       top: Math.round(Math.min(Math.max(top, viewTop), viewBottom - FOLLOW_H)),
       right: Math.round(window.innerWidth - edge),
@@ -588,6 +601,7 @@ export default function DayView() {
       typedSinceTap.current = true; // typing between two taps means it wasn't a double tap
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
+        if (followNow.current) setSavedAt(followNow.current); // "✓ 저장됨" where the writing is
         save();
         return;
       }
@@ -1084,7 +1098,7 @@ export default function DayView() {
         )}
       </div>
 
-      {follow && dirty && !picker && (
+      {touch && follow && dirty && !picker && (
         <button
           type="button"
           className={css.followSave}

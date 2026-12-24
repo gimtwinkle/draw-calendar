@@ -16,6 +16,8 @@ export interface Step {
   body: string;
   /** body on phones, when it differs */
   phoneBody?: string;
+  /** body on computers (no touch screen), when it differs */
+  pcBody?: string;
   /** the step ends when this happens; steps without one end with a button */
   wait?: string;
   button?: string;
@@ -76,6 +78,10 @@ export const STEPS: Step[] = [
     page: "day",
     title: "시간순 정리",
     body: "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰고 잠깐 멈추면 글씨 옆에 ‘✓ 저장’이 떠요. 눌러 보세요. 시간순으로 정리돼요.",
+    phoneBody:
+      "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰면 오른쪽 아래에 ‘✓ 저장’이 떠요. 눌러 보세요. 시간순으로 정리돼요.",
+    pcBody:
+      "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰고 Ctrl+S(맥은 ⌘S)를 눌러 보세요. 저장되면서 시간순으로 정리돼요.",
     wait: "saved",
     target: ["[data-tut=save]"],
   },

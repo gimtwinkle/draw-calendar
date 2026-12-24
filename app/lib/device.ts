@@ -37,5 +37,10 @@ export function useIsPhone(): boolean {
 /** A touch screen (phones, tablets): swiping works. */
 export const getTouch = () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
 
+/** Same as getTouch, in React: computers (no touch screen) get keyboard shortcuts instead of some buttons. */
+export function useIsTouch(): boolean {
+  return useSyncExternalStore(noop, getTouch, () => true);
+}
+
 /** Same as useIsPhone, outside React. */
 export const getPhone = () => typeof window !== "undefined" && window.matchMedia(PHONE).matches;

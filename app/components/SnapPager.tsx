@@ -23,6 +23,8 @@ export default function SnapPager({
   className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  // the wheel, kept across pages: when it last moved, how far since, and whether it has to rest
+  const wheel = useRef({ last: 0, sum: 0, hold: false });
   const onMoveRef = useRef(onMove);
   useEffect(() => {
     onMoveRef.current = onMove;
@@ -55,13 +57,36 @@ export default function SnapPager({
       window.clearTimeout(t);
       t = window.setTimeout(settle, 140);
     };
+    // A mouse wheel or trackpad: one page per turn. A wheel notch comes as a burst of events
+    // (a trackpad keeps sending them while it glides), so after a turn the wheel has to rest a
+    // moment before it can turn another page.
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return; // zooming, or sideways
+      e.preventDefault();
+      const w = wheel.current;
+      const now = performance.now();
+      const gap = now - w.last;
+      w.last = now;
+      if (w.hold) {
+        if (gap < 220) return;
+        w.hold = false;
+      }
+      if (gap > 220) w.sum = 0;
+      w.sum += e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? el.clientHeight : 1);
+      if (Math.abs(w.sum) < 30) return; // a light touch on the trackpad
+      w.hold = true;
+      el.scrollTo({ top: w.sum > 0 ? 2 * el.clientHeight : 0, behavior: "smooth" });
+      w.sum = 0;
+    };
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("scrollend", settle);
+    el.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       ro.disconnect();
       window.clearTimeout(t);
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("scrollend", settle);
+      el.removeEventListener("wheel", onWheel);
     };
   }, [at]);
 
