@@ -15,7 +15,8 @@ import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
 import { errText } from "../lib/account";
 import NameSetup from "./NameSetup";
-import { loadAnniversaries, loadDay, loadPeriods, saveAnniversaries, saveDay } from "../lib/store";
+import { loadAnniversaries, loadDay, loadPeriods, loadShifts, saveAnniversaries, saveDay } from "../lib/store";
+import { shiftOf, type Shifts } from "../lib/shift";
 import { periodBg, periodsOn, type Period } from "../lib/period";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
@@ -263,6 +264,12 @@ export default function DayView() {
   useEffect(() => {
     if (source !== "loading") loadPeriods().then(setPeriods);
   }, [source]);
+  // the day's shift mark (stamped on the month page)
+  const [shifts, setShifts] = useState<Shifts>({});
+  useEffect(() => {
+    if (source !== "loading") loadShifts().then(setShifts);
+  }, [source]);
+  const shift = shiftOf(shifts[date]);
   const changeAnns = (list: Anniversary[]) => {
     setAnns(list);
     void saveAnniversaries(list);
@@ -504,6 +511,7 @@ export default function DayView() {
     return watchCalendar(source, (c: RemoteChange) => {
       if (c.kind === "anniversary") return void loadAnniversaries().then(setAnns);
       if (c.kind === "period") return void loadPeriods().then(setPeriods);
+      if (c.kind === "shift") return void loadShifts().then(setShifts);
       if (c.kind === "members" || c.kind === "reconnected") return;
       if (c.day !== dateRef.current || loadedRef.current !== dateRef.current) return;
       if (c.kind === "stroke") {
@@ -949,8 +957,13 @@ export default function DayView() {
           </button>
         </header>
 
-        {(holidayName(date) || anniversariesOn(anns, date).length > 0 || periodsOn(periods, date).length > 0) && (
+        {(shift || holidayName(date) || anniversariesOn(anns, date).length > 0 || periodsOn(periods, date).length > 0) && (
           <div className={css.dayInfo} data-ui>
+            {shift && (
+              <span className={css.period} style={{ background: shift.color }}>
+                {shift.label}
+              </span>
+            )}
             {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
             {periodsOn(periods, date).map((p) => (
               <span key={p.id} className={css.period} style={{ background: periodBg(p.color) }}>

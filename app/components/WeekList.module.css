@@ -59,15 +59,32 @@
 }
 
 .num {
-  font-size: 18px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 700;
   line-height: 1.2;
 }
 
 .dow {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--muted);
+}
+
+/* back to this month from another: today's number blinks — filled, then just the colored number */
+@keyframes todayBlink {
+  0%,
+  100% {
+    background: var(--accent);
+    -webkit-text-fill-color: #fff;
+  }
+  50% {
+    background: transparent;
+    -webkit-text-fill-color: var(--accent-text);
+  }
+}
+
+.flash .num {
+  animation: todayBlink 0.6s ease-in-out 4;
 }
 
 .today .num {
@@ -92,7 +109,7 @@
   flex-wrap: wrap;
   gap: 2px 6px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .holiday {
@@ -118,7 +135,7 @@
 .time {
   margin-right: 4px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -147,7 +164,7 @@
     padding: 10px 14px 6px;
   }
   .num {
-    font-size: 22px;
+    font-size: 20px;
   }
   .lines {
     font-size: 14px;
@@ -157,10 +174,20 @@
   }
 }
 
-
 /* a period schedule this day is in */
 .period {
   padding: 0 6px;
   border-radius: 3px;
+  color: var(--ink);
+}
+
+/* the day's shift mark (근무), next to its date */
+.shift {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
   color: var(--ink);
 }

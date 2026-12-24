@@ -444,6 +444,51 @@ app.post("/api/calendars/:cal/periods", signedIn, async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------- shift marks ----------
+
+const SHIFT_KINDS = ["day", "night", "off", "rest"];
+
+app.get("/api/calendars/:cal/shifts", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  await mustBeMember(c, cal);
+  const { results } = await c.env.DB.prepare("select day, kind from shifts where calendar_id = ?")
+    .bind(cal)
+    .all<{ day: string; kind: string }>();
+  return c.json({ shifts: Object.fromEntries(results.map((r) => [r.day, r.kind])) });
+});
+
+/** `marks`: day → kind, or null to clear that day. */
+app.post("/api/calendars/:cal/shifts", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  await mustBeMember(c, cal);
+  const me = c.get("userId");
+  const db = c.env.DB;
+  const { marks = {} } = await body<{ marks?: Record<string, string | null> }>(c);
+  const writes: D1PreparedStatement[] = [];
+  for (const [day, kind] of Object.entries(marks)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, "bad day");
+    if (kind === null) {
+      writes.push(db.prepare("delete from shifts where calendar_id = ? and day = ?").bind(cal, day));
+    } else {
+      if (!SHIFT_KINDS.includes(kind)) throw new HttpError(400, "bad shift");
+      writes.push(
+        db
+          .prepare(
+            `insert into shifts (calendar_id, day, kind, updated_by) values (?, ?, ?, ?)
+             on conflict (calendar_id, day) do update set kind = excluded.kind, updated_by = excluded.updated_by,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+          )
+          .bind(cal, day, kind, me),
+      );
+    }
+  }
+  if (writes.length) {
+    await db.batch(writes);
+    tell(c, cal, { shift: true });
+  }
+  return c.json({ ok: true });
+});
+
 // ---------- live ----------
 
 /** WebSocket: changes anyone makes in this schedule, as they're saved. */

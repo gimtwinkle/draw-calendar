@@ -2,13 +2,16 @@ import { createStore, get, getMany, set, del } from "idb-keyval";
 import { activeCalendar, account } from "./account";
 import type { Anniversary } from "./anniversary";
 import type { Period } from "./period";
+import type { ShiftKind, Shifts } from "./shift";
 import { myId } from "./me";
 import {
   loadRemoteAnniversaries,
   loadRemotePeriods,
+  loadRemoteShifts,
   loadRemoteDays,
   saveRemoteAnniversaries,
   saveRemotePeriods,
+  saveRemoteShifts,
   syncRemoteDay,
 } from "./remote";
 import { emptyDay, type DayDoc } from "./types";
@@ -81,4 +84,25 @@ export async function savePeriods(list: Period[]): Promise<void> {
   const cal = activeCalendar();
   if (cal) return saveRemotePeriods(cal.id, list);
   await set(PERIOD_KEY, list, db());
+}
+
+// Shift marks: one record, day → kind.
+const SHIFT_KEY = "shifts";
+
+export async function loadShifts(): Promise<Shifts> {
+  const cal = activeCalendar();
+  if (cal) return loadRemoteShifts(cal.id);
+  return (await get(SHIFT_KEY, db())) ?? {};
+}
+
+/** Set (or with null, clear) the mark on these days. */
+export async function saveShifts(marks: Record<string, ShiftKind | null>): Promise<void> {
+  const cal = activeCalendar();
+  if (cal) return saveRemoteShifts(cal.id, marks);
+  const all: Shifts = (await get(SHIFT_KEY, db())) ?? {};
+  for (const [day, kind] of Object.entries(marks)) {
+    if (kind) all[day] = kind;
+    else delete all[day];
+  }
+  await set(SHIFT_KEY, all, db());
 }

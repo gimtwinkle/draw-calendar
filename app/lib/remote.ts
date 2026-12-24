@@ -1,6 +1,7 @@
 import { entries as idbEntries, createStore } from "idb-keyval";
 import type { Anniversary } from "./anniversary";
 import type { Period } from "./period";
+import type { ShiftKind, Shifts } from "./shift";
 import { api } from "./api";
 import type { DayDoc, Entry, Stroke } from "./types";
 
@@ -135,6 +136,7 @@ export type RemoteChange =
   | { kind: "stroke"; day: string; stroke: Stroke; deleted: boolean }
   | { kind: "anniversary" }
   | { kind: "period" }
+  | { kind: "shift" }
   | { kind: "members" }
   /** The live connection dropped and came back: changes made meanwhile weren't seen. */
   | { kind: "reconnected" };
@@ -144,6 +146,7 @@ interface LiveMessage {
   strokes?: StrokeRow[];
   anniversary?: boolean;
   period?: boolean;
+  shift?: boolean;
   members?: boolean;
 }
 
@@ -170,6 +173,7 @@ export function watchCalendar(cal: string, onChange: (c: RemoteChange) => void):
     }
     if (msg.anniversary) onChange({ kind: "anniversary" });
     if (msg.period) onChange({ kind: "period" });
+    if (msg.shift) onChange({ kind: "shift" });
     if (msg.members) onChange({ kind: "members" });
   };
 
@@ -245,6 +249,18 @@ export async function saveRemotePeriods(cal: string, list: Period[]): Promise<vo
   if (saved.length || removed.length) await api(`/calendars/${cal}/periods`, { body: { saved, removed } });
 }
 
+// ---------- shift marks ----------
+
+export async function loadRemoteShifts(cal: string): Promise<Shifts> {
+  const { shifts } = await api<{ shifts: Shifts }>(`/calendars/${cal}/shifts`);
+  return shifts;
+}
+
+/** day → kind, or null to clear it */
+export async function saveRemoteShifts(cal: string, marks: Record<string, ShiftKind | null>): Promise<void> {
+  if (Object.keys(marks).length) await api(`/calendars/${cal}/shifts`, { body: { marks } });
+}
+
 // ---------- first sign-in: bring this device's pages along ----------
 
 export async function uploadLocalData(cal: string, me: string, localId: string | null): Promise<void> {
@@ -254,6 +270,10 @@ export async function uploadLocalData(cal: string, me: string, localId: string |
     if (key === "anniversaries") {
       const list = (value as Anniversary[]).map((a) => ({ ...a, createdBy: me }));
       if (list.length) await saveRemoteAnniversaries(cal, list);
+      continue;
+    }
+    if (key === "shifts") {
+      await saveRemoteShifts(cal, value as Shifts);
       continue;
     }
     if (key === "periods") {

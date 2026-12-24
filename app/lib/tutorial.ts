@@ -32,10 +32,17 @@ export const STEPS: Step[] = [
     id: "welcome",
     page: "month",
     title: "whatev 사용법",
-    body: "직접 따라 하면서 익혀요. 쓰기 → 꾸미기 → 함께 쓰기까지 2분이면 돼요.",
+    body: "직접 따라 하면서 익혀요. 쓰기 → 꾸미기 → 기간 일정 → 근무 표시 → 함께 쓰기까지 3분이면 돼요.",
     button: "시작하기",
   },
-  { id: "open", page: "month", title: "날짜 열기", body: "오늘 날짜를 눌러 보세요.", wait: "enter-day", target: ["[data-today]"] },
+  {
+    id: "open",
+    page: "month",
+    title: "날짜 열기",
+    body: "오늘 날짜를 눌러 보세요.",
+    wait: "enter-day",
+    target: ["[data-today]"],
+  },
   {
     id: "type",
     page: "day",
@@ -105,30 +112,74 @@ export const STEPS: Step[] = [
     wait: "enter-month",
     target: ["[data-tut=back]"],
   },
-  // ---- phones: today's schedule in a bottom sheet ----
+  // ---- days that span: 기간 일정 ----
   {
-    id: "today-sheet",
+    id: "period",
     page: "month",
-    title: "오늘 일정 한눈에",
-    body: "아래 ‘오늘’ 칸을 눌러 보세요. 오늘 일정이 바텀시트로 올라와요.",
-    wait: "today-sheet",
-    target: ["[data-tut=today]"],
-    only: "phone",
+    title: "기간 일정 만들기",
+    body: "날짜 하나를 누른 채 며칠 뒤 날짜까지 끌어 보세요. 여행·방학처럼 여러 날에 걸친 일정을 넣을 수 있어요.",
+    phoneBody:
+      "날짜 하나를 꾹 누르고 있다가, 그대로 며칠 뒤 날짜까지 끌어 보세요. 여행·방학처럼 여러 날에 걸친 일정을 넣을 수 있어요.",
+    wait: "period-sheet",
   },
   {
-    id: "today-close",
+    id: "period-save",
     page: "month",
-    title: "바텀시트",
-    body: "방금 쓴 일정이 시간순으로 보여요. ‘오늘 페이지 열기’로 바로 쓰러 갈 수도 있어요. 바깥을 눌러 닫아 보세요.",
-    wait: "today-sheet-close",
-    only: "phone",
+    title: "이름과 색",
+    body: "‘겨울방학’처럼 이름을 쓰고 색을 고른 뒤 ‘기간 일정 넣기’를 눌러 보세요. 달력에 막대로 걸쳐 보여요.",
+    wait: "period-saved",
+  },
+  {
+    id: "period-move",
+    page: "month",
+    title: "옮기고 늘이기",
+    body: "막대를 꾹 눌러 끌면 통째로 옮겨지고, 양 끝을 잡아 끌면 기간이 늘거나 줄어요. 해 보세요. 막대를 톡 누르면 이름·색을 고치거나 지울 수 있어요.",
+    wait: "period-dragged",
+    button: "다음",
+    target: ["[class*=slot]:not([aria-hidden]) [data-bar]"],
+  },
+  // ---- shift work: 근무 ----
+  {
+    id: "shift",
+    page: "month",
+    title: "근무 표시",
+    body: "오른쪽 위 사람이 붙은 달력 아이콘(근무)을 눌러 보세요. 날짜에 들어가지 않고도 주간·야간·비번·휴무를 달력에 바로 표시해요.",
+    wait: "shift-on",
+    target: ["[data-tut=shift]"],
+  },
+  {
+    id: "shift-stamp",
+    page: "month",
+    title: "근무 찍기",
+    body: "아래에서 ‘주간’을 고르고 날짜를 눌러 보세요. 끌면 여러 날에 한 번에, 같은 걸 한 번 더 누르면 지워져요. 다 했으면 ‘완료’를 눌러요.",
+    wait: "shift-done",
+    target: ["[data-tut=stamps]"],
+  },
+  // ---- 월 · 주 ----
+  {
+    id: "week",
+    page: "month",
+    title: "주 보기",
+    body: "위의 ‘주’를 눌러 보세요. 토요일부터 다음 일요일까지 아홉 칸으로 크게 보여요.",
+    wait: "layout-week",
+    target: ["[data-tut=week]"],
+  },
+  {
+    id: "snap",
+    page: "month",
+    title: "넘겨 보기",
+    body: "위아래로 스크롤해 보세요. 놓으면 탁 하고 다음 주(지난주)에 맞춰져요. ‘월’에서도 똑같이 한 달씩 넘어가요.",
+    phoneBody:
+      "위로 밀었다가 손을 놓아 보세요. 탁 하고 다음 주로 넘어가요. 아래로 밀면 지난주예요. ‘월’에서도 똑같이 한 달씩 넘어가요.",
+    wait: "page-moved",
+    button: "다음",
   },
   // ---- writing together ----
   {
     id: "share",
     page: "month",
     title: "함께 쓰기",
-    body: "오른쪽 위 ‘공유’를 눌러 보세요. 가족·친구를 초대해서 같은 스케줄을 함께 쓸 수 있어요.",
+    body: "오른쪽 위 사람 모양 아이콘(공유)을 눌러 보세요. 가족·친구를 초대해서 같은 스케줄을 함께 쓸 수 있어요.",
     wait: "account-open",
     target: ["[data-tut=share]"],
     needs: "server",
@@ -147,7 +198,7 @@ export const STEPS: Step[] = [
     id: "invite",
     page: "month",
     title: "초대 링크 만들기",
-    body: "‘공유’에서 ‘초대 링크 만들기’를 눌러 보세요. 처음이면 내 이름을 먼저 정해요. 함께 쓸 때 내가 쓴 줄 앞에 붙는 이름이에요.",
+    body: "공유 아이콘에서 ‘초대 링크 만들기’를 눌러 보세요. 처음이면 내 이름을 먼저 정해요. 함께 쓸 때 내가 쓴 줄 앞에 붙는 이름이에요.",
     wait: "invite-link",
     target: ["[data-tut=invite]", "[data-tut=share]"],
     needs: "signedIn",
@@ -166,7 +217,7 @@ export const STEPS: Step[] = [
     id: "together",
     page: "month",
     title: "같이 쓰면",
-    body: "누가 쓰든 모두의 화면에 바로 나타나고, 줄마다 쓴 사람 이름표가 붙어요. 혼자 쓸 땐 이름이 보이지 않아요. 함께 쓰는 사람은 ‘공유’에서 볼 수 있어요.",
+    body: "누가 쓰든 모두의 화면에 바로 나타나고, 줄마다 쓴 사람 이름표가 붙어요. 혼자 쓸 땐 이름이 보이지 않아요. 함께 쓰는 사람은 공유 아이콘에서 볼 수 있어요.",
     button: "다음",
     needs: "server",
   },
@@ -174,8 +225,9 @@ export const STEPS: Step[] = [
     id: "done",
     page: "month",
     title: "다 됐어요! 🎉",
-    body: "쓴 내용의 키워드와 손글씨가 달력에 보여요. 사용법은 오른쪽 위 ?에서 언제든 다시 볼 수 있어요.",
-    phoneBody: "위로 밀면 다음 달, 두 손가락으로 오므리면 한 해가 보여요. 사용법은 오른쪽 위 ⋯에서 언제든 다시 볼 수 있어요.",
+    body: "쓴 내용의 키워드와 손글씨가 달력에 보여요. 위의 달력 아이콘을 누르면 오늘 페이지로 바로 가요. 사용법은 오른쪽 위 ?에서 언제든 다시 볼 수 있어요.",
+    phoneBody:
+      "두 손가락으로 오므리면 한 해가 보여요. 위의 달력 아이콘을 누르면 오늘 페이지로 바로 가요. 사용법은 오른쪽 위 ⋯에서 언제든 다시 볼 수 있어요.",
     button: "완료",
   },
 ];
@@ -219,7 +271,15 @@ function get(): TutorialState {
   } catch {}
   // First visit: start right away. Otherwise pick up where they left off.
   if (saved === "done") state = OFF;
-  else state = { active: true, i: Math.max(0, STEPS.findIndex((st) => st.id === saved)), cheer: false };
+  else
+    state = {
+      active: true,
+      i: Math.max(
+        0,
+        STEPS.findIndex((st) => st.id === saved),
+      ),
+      cheer: false,
+    };
   return state;
 }
 

@@ -66,3 +66,20 @@ export function weekSegments(list: Period[], week: string[], max = 3): { segment
   }
   return { segments, lanes: taken.length };
 }
+
+const dayNum = (k: string) => Math.round(Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8)) / 86_400_000);
+const fromNum = (n: number) => new Date(n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * A period after its bar was dragged from day `from` to day `to`: moved by that many days,
+ * or (by an end) stretched or shrunk, never past its other end.
+ */
+export function dragged(p: Period, grip: "move" | "start" | "end", from: string, to: string): Period {
+  const by = dayNum(to) - dayNum(from);
+  if (grip === "move") return { ...p, start: fromNum(dayNum(p.start) + by), end: fromNum(dayNum(p.end) + by) };
+  if (grip === "start") {
+    const start = fromNum(Math.min(dayNum(p.start) + by, dayNum(p.end)));
+    return { ...p, start };
+  }
+  return { ...p, end: fromNum(Math.max(dayNum(p.end) + by, dayNum(p.start))) };
+}

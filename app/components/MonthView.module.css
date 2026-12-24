@@ -23,23 +23,9 @@
 }
 
 .title b {
-  font-weight: 800;
+  font-weight: 700;
 }
 
-/* phones: "‹" up to the whole year, left of the title */
-.back {
-  width: 30px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  margin-right: -4px;
-  font-size: 28px;
-  line-height: 1;
-  color: var(--ink);
-  border-radius: 10px;
-}
-
-.back:active,
 .iconBtn:active {
   background: var(--line-soft);
 }
@@ -50,8 +36,12 @@
   height: 36px;
   display: grid;
   place-items: center;
+  padding: 0;
+  border: 0;
   border-radius: 10px;
+  background: transparent;
   color: var(--ink);
+  cursor: pointer;
 }
 
 .iconBtn svg {
@@ -59,34 +49,40 @@
   height: 24px;
 }
 
-/* 월 · 일 · 목록 */
+/* 근무 on: marking days */
+.iconBtn.iconOn {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+/* 월 · 주 */
 .tabs {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 4px;
-  padding: 4px;
-  margin: 0 2px 10px;
-  border-radius: 14px;
+  gap: 2px;
+  padding: 3px;
+  margin: 0 2px 8px;
+  border-radius: 999px;
   background: var(--line-soft);
 }
 
 .tab {
-  height: 34px;
+  height: 30px;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .tabOn {
   background: var(--accent-soft);
   color: var(--accent-text);
-  font-weight: 800;
+  font-weight: 700;
 }
 
 @media (min-width: 700px) {
@@ -163,10 +159,10 @@
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   text-align: center;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-  padding-bottom: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  padding-bottom: 5px;
 }
 
 .grid {
@@ -263,6 +259,23 @@
   align-self: flex-start;
 }
 
+/* back to this month from another: today's number blinks — filled, then just the colored number */
+@keyframes todayBlink {
+  0%,
+  100% {
+    background: var(--accent);
+    -webkit-text-fill-color: #fff;
+  }
+  50% {
+    background: transparent;
+    -webkit-text-fill-color: var(--accent-text);
+  }
+}
+
+.flash .num {
+  animation: todayBlink 0.6s ease-in-out 4;
+}
+
 .keywords {
   flex: 0 1 auto;
   list-style: none;
@@ -285,8 +298,8 @@
 
 .time {
   display: none;
-  color: #4a4d55;
-  font-weight: 600;
+  color: var(--muted);
+  font-weight: 500;
   margin-right: 3px;
   font-variant-numeric: tabular-nums;
 }
@@ -344,7 +357,7 @@
 .inkLabel {
   flex: none;
   line-height: 1.35;
-  color: #4a4d55;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -446,17 +459,21 @@
 }
 
 .help {
-  margin-left: 8px;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
+  margin-left: 2px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
   font: inherit;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 600;
   cursor: pointer;
+}
+
+.help:active {
+  background: var(--line-soft);
 }
 
 .today + .switch {
@@ -537,8 +554,8 @@
     padding: 0 10px;
   }
   .help {
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
   }
   .today {
     padding: 6px 10px;
@@ -565,24 +582,19 @@
   }
   .title {
     margin: 0 auto 0 4px;
-    font-size: 22px;
+    font-size: 19px;
     display: flex;
     align-items: baseline;
     gap: 6px;
   }
   .year {
-    font-weight: 800;
+    font-weight: 700;
     color: var(--ink);
   }
   .today,
   .account,
   .help {
     margin-left: 0;
-  }
-
-  /* the month takes 5 parts, today's strip 1 */
-  .grid {
-    flex: 5 1 0;
   }
 
   /* one line per entry, as much as the cell's width shows */
@@ -800,14 +812,66 @@
   color: var(--ink);
   font: inherit;
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 14px;
   text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  position: relative;
+  display: flex;
+  touch-action: manipulation;
+}
+
+.barTitle {
+  min-width: 0;
+  flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+}
+
+/* the bar being dragged: lifted */
+.barDragging {
+  z-index: 2;
+  box-shadow: 0 3px 10px rgba(60, 40, 30, 0.25);
+  outline: 1.5px solid var(--ink);
+}
+
+/* an end of the bar: grab to stretch or shrink (the touch area reaches past the thin bar) */
+.grip {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  width: 16px;
+  cursor: ew-resize;
+}
+
+.gripStart {
+  left: 0;
+}
+
+.gripEnd {
+  right: 0;
+}
+
+/* the little handle you see */
+.grip::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 1px;
+  background: rgba(54, 48, 45, 0.22);
+}
+
+.gripStart::after {
+  left: 3px;
+}
+
+.gripEnd::after {
+  right: 3px;
 }
 
 /* carried on from the row above / on into the row below: open on that side */
@@ -835,4 +899,117 @@
     font-size: 12px;
     line-height: 17px;
   }
+}
+
+/* ---------- shift marks (근무) ---------- */
+.tabRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 10px;
+}
+
+.tabRow .tabs {
+  flex: 1;
+  margin: 0;
+}
+
+@media (min-width: 700px) {
+  .tabRow .tabs {
+    flex: none;
+  }
+}
+
+/* a day's mark, in its bottom-right corner */
+.shift {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  z-index: 1;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 3px;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+}
+
+@media (min-width: 700px) {
+  .shift {
+    right: 6px;
+    bottom: 5px;
+    padding: 1px 6px;
+    font-size: 11px;
+  }
+}
+
+/* 근무 on: the days take stamps, not taps into the day */
+.stamping .cell {
+  cursor: copy;
+}
+
+.stamping .cell:active {
+  background: var(--line-soft);
+}
+
+.stampBar {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 16px));
+  padding: 8px 10px 10px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 10px 30px rgba(60, 40, 30, 0.18);
+}
+
+.stampHint {
+  margin: 0 2px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stamps {
+  display: flex;
+  gap: 6px;
+}
+
+.stampChip {
+  flex: 1;
+  height: 40px;
+  min-width: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.stampErase {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+.stampOn {
+  border-color: var(--ink);
+}
+
+.stampDone {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--surface);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
 }
