@@ -1,0 +1,28 @@
+.logo {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  color: inherit;
+}
+
+.word {
+  font-size: 1em;
+  letter-spacing: 0.01em;
+}
+
+.under {
+  width: 1.9em;
+  height: auto;
+  margin-top: -0.06em;
+  margin-left: -0.3em;
+  overflow: visible;
+}
+
+.under path {
+  fill: none;
+  stroke: #f4908a;
+  stroke-width: 7;
+  stroke-linecap: round;
+}

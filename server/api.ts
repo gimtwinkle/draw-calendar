@@ -402,6 +402,48 @@ app.post("/api/calendars/:cal/anniversaries", signedIn, async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------- period schedules ----------
+
+app.get("/api/calendars/:cal/periods", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  await mustBeMember(c, cal);
+  const { results } = await c.env.DB.prepare("select data from periods where calendar_id = ? and deleted = 0")
+    .bind(cal)
+    .all<{ data: string }>();
+  return c.json({ periods: results.map((r) => JSON.parse(r.data)) });
+});
+
+/** `saved`: new or changed periods; `removed`: ids. */
+app.post("/api/calendars/:cal/periods", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  await mustBeMember(c, cal);
+  const me = c.get("userId");
+  const db = c.env.DB;
+  const { saved = [], removed = [] } = await body<{ saved?: { id: string }[]; removed?: string[] }>(c);
+  const writes: D1PreparedStatement[] = [];
+  for (const p of saved) {
+    if (typeof p?.id !== "string" || !p.id) throw new HttpError(400, "bad period");
+    writes.push(
+      db
+        .prepare(
+          `insert into periods (id, calendar_id, data, created_by) values (?, ?, ?, ?)
+           on conflict (id) do update set data = excluded.data, deleted = 0 where periods.calendar_id = excluded.calendar_id`,
+        )
+        .bind(p.id, cal, JSON.stringify(p), me),
+    );
+  }
+  for (const ids of chunks(removed.map(String))) {
+    writes.push(
+      db.prepare(`update periods set deleted = 1 where calendar_id = ? and id in (${marks(ids.length)})`).bind(cal, ...ids),
+    );
+  }
+  if (writes.length) {
+    await db.batch(writes);
+    tell(c, cal, { period: true });
+  }
+  return c.json({ ok: true });
+});
+
 // ---------- live ----------
 
 /** WebSocket: changes anyone makes in this schedule, as they're saved. */

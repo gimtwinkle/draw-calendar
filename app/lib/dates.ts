@@ -53,3 +53,8 @@ export function dayTitle(key: string): string {
   const d = fromKey(key)!;
   return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAYS[d.getDay()]})`;
 }
+
+/** The Sunday that starts the week holding this day. */
+export function weekStart(key: string): string {
+  return addDays(key, -fromKey(key)!.getDay());
+}

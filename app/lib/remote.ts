@@ -1,5 +1,6 @@
 import { entries as idbEntries, createStore } from "idb-keyval";
 import type { Anniversary } from "./anniversary";
+import type { Period } from "./period";
 import { api } from "./api";
 import type { DayDoc, Entry, Stroke } from "./types";
 
@@ -133,6 +134,7 @@ export type RemoteChange =
   | { kind: "line"; day: string; entry: Entry; deleted: boolean; pos: number }
   | { kind: "stroke"; day: string; stroke: Stroke; deleted: boolean }
   | { kind: "anniversary" }
+  | { kind: "period" }
   | { kind: "members" }
   /** The live connection dropped and came back: changes made meanwhile weren't seen. */
   | { kind: "reconnected" };
@@ -141,6 +143,7 @@ interface LiveMessage {
   lines?: LineRow[];
   strokes?: StrokeRow[];
   anniversary?: boolean;
+  period?: boolean;
   members?: boolean;
 }
 
@@ -166,6 +169,7 @@ export function watchCalendar(cal: string, onChange: (c: RemoteChange) => void):
       onChange({ kind: "stroke", day: r.day, stroke: r.data, deleted: r.deleted });
     }
     if (msg.anniversary) onChange({ kind: "anniversary" });
+    if (msg.period) onChange({ kind: "period" });
     if (msg.members) onChange({ kind: "members" });
   };
 
@@ -225,6 +229,22 @@ export async function saveRemoteAnniversaries(cal: string, list: Anniversary[]):
   if (added.length || removed.length) await api(`/calendars/${cal}/anniversaries`, { body: { added, removed } });
 }
 
+// ---------- period schedules ----------
+
+export async function loadRemotePeriods(cal: string): Promise<Period[]> {
+  const { periods } = await api<{ periods: Period[] }>(`/calendars/${cal}/periods`);
+  return periods;
+}
+
+export async function saveRemotePeriods(cal: string, list: Period[]): Promise<void> {
+  const before = await loadRemotePeriods(cal);
+  const was = new Map(before.map((p) => [p.id, JSON.stringify(p)]));
+  const ids = new Set(list.map((p) => p.id));
+  const saved = list.filter((p) => was.get(p.id) !== JSON.stringify(p));
+  const removed = before.filter((p) => !ids.has(p.id)).map((p) => p.id);
+  if (saved.length || removed.length) await api(`/calendars/${cal}/periods`, { body: { saved, removed } });
+}
+
 // ---------- first sign-in: bring this device's pages along ----------
 
 export async function uploadLocalData(cal: string, me: string, localId: string | null): Promise<void> {
@@ -234,6 +254,11 @@ export async function uploadLocalData(cal: string, me: string, localId: string |
     if (key === "anniversaries") {
       const list = (value as Anniversary[]).map((a) => ({ ...a, createdBy: me }));
       if (list.length) await saveRemoteAnniversaries(cal, list);
+      continue;
+    }
+    if (key === "periods") {
+      const list = (value as Period[]).map((p) => ({ ...p, createdBy: me }));
+      if (list.length) await saveRemotePeriods(cal, [...(await loadRemotePeriods(cal)), ...list]);
       continue;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;

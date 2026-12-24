@@ -89,7 +89,7 @@
 }
 
 .designText .free {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 700;
 }
 
@@ -161,11 +161,12 @@
   grid-template-columns: repeat(7, 1fr);
 }
 
-.miniList {
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
+.miniWeek {
+  grid-template-columns: repeat(3, 1fr);
 }
 
-.miniList span {
-  border-radius: 4px;
+/* the week view: the weekend before and after, quieter */
+.miniWeek span:first-child,
+.miniWeek span:last-child {
+  opacity: 0.5;
 }

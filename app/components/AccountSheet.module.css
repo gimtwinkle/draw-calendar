@@ -150,3 +150,9 @@
   margin-top: 6px;
   cursor: pointer;
 }
+
+.logo {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 10px;
+}

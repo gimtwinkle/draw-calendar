@@ -6,6 +6,7 @@ import { useAccount, useIsShared } from "../lib/account";
 import { useMyName } from "../lib/me";
 import { STEPS, applies, nextStep, skipTutorial, tutorialEvent, useTutorial, type Page } from "../lib/tutorial";
 import css from "./Tutorial.module.css";
+import Logo from "./Logo";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -108,6 +109,11 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
           </div>
         )}
         <div className={t.cheer ? css.done : undefined} aria-hidden={t.cheer || undefined}>
+          {welcome && (
+            <div className={css.logo}>
+              <Logo size={44} />
+            </div>
+          )}
           <div className={css.head}>
             {!welcome && (
               <span className={css.count}>

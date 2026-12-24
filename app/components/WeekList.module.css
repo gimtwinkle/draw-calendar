@@ -1,0 +1,166 @@
+/* "주" view: 토 일 월 화 수 목 금 토 일 in a 3×3 grid filling the space */
+.page {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 0 2px 8px;
+}
+
+.cell {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px 4px;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line-soft);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  /* more than fits fades out at the bottom */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+}
+
+.cell:active {
+  background: var(--accent-soft);
+}
+
+/* the weekend before and after the week: a little quieter */
+.outside {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  box-shadow: none;
+}
+
+.outside > * {
+  opacity: 0.55;
+}
+
+.today {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.holidayCell {
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+.today.holidayCell {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.num {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.dow {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.today .num {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff !important;
+}
+
+.sun .num,
+.sun .dow {
+  color: var(--red);
+}
+
+.sat .num,
+.sat .dow {
+  color: var(--blue);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.holiday {
+  color: var(--red);
+}
+
+.ann {
+  color: var(--ink);
+}
+
+.lines {
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.lines li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.time {
+  margin-right: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.struck {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+.ink {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.inkLabel {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+@media (min-width: 700px) {
+  .page {
+    gap: 4px;
+  }
+  .cell {
+    padding: 10px 14px 6px;
+  }
+  .num {
+    font-size: 22px;
+  }
+  .lines {
+    font-size: 14px;
+  }
+  .time {
+    font-size: 12px;
+  }
+}
+
+
+/* a period schedule this day is in */
+.period {
+  padding: 0 6px;
+  border-radius: 3px;
+  color: var(--ink);
+}

@@ -1,6 +1,29 @@
 :root {
-  --paper: #f6f4ef;
+  /* whatev brand: coral point, blush secondary, warm cream page */
+  --paper: #fdf6f3;
   --surface: #ffffff;
+  --ink: #36302d;
+  --muted: #9a908c;
+  --line: #efe3df;
+  --line-soft: #f7eeea;
+  --red: #e5383b;
+  --blue: #2e62d9;
+  --highlight: #ffe594;
+  --accent: #f07c76;
+  --accent-soft: #fde0dd;
+  /* coral dark enough to read as text */
+  --accent-text: #d9534d;
+  /* tag colors: peach, butter, mint, sky, lilac, mist */
+  --tag-peach: #ffd6bd;
+  --tag-yellow: #ffeaa0;
+  --tag-mint: #bfe9d5;
+  --tag-blue: #bcd2f5;
+  --tag-purple: #dccbf6;
+  --tag-gray: #e6e4e3;
+}
+
+/* older themes keep their original neutrals (equal weight to :root, so each theme can still override) */
+:root:where([data-theme]:not([data-theme="paper"])) {
   --ink: #1b1b1f;
   --muted: #8a8d96;
   --line: #d9d6cf;
@@ -8,8 +31,7 @@
   --red: #e0262b;
   --blue: #2f6fe0;
   --highlight: #ffe56a;
-  --accent: #ff7a45;
-  --accent-soft: #ffe8dc;
+  --accent-text: var(--accent);
 }
 
 * {
