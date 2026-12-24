@@ -800,47 +800,51 @@ export default function DayView() {
 
   return (
     <main className={css.wrap}>
-      <header className={css.header}>
-        <Link className={css.back} href={`/?m=${month}`} data-tut="back">
-          ‹ {Number(month.slice(5))}월
-        </Link>
-        <div className={css.titleBox}>
-          <Link className={css.dayNav} href={`/day/${addDays(date, -1)}`} aria-label="전날">
-            ‹
+      {/* The header and the anniversary row stay on top while the page scrolls. */}
+      <div className={css.top}>
+        <header className={css.header}>
+          <Link className={css.back} href={`/?m=${month}`} data-tut="back">
+            ‹ {Number(month.slice(5))}월
           </Link>
-          <h1 className={css.title}>{dayTitle(date)}</h1>
-          <Link className={css.dayNav} href={`/day/${addDays(date, 1)}`} aria-label="다음날">
-            ›
-          </Link>
-        </div>
-        <button
-          type="button"
-          className={`${css.save} ${dirty ? css.saveDirty : ""}`}
-          data-tut="save"
-          onClick={save}
-          disabled={!dirty}
-        >
-          {dirty ? "저장" : savedFlash ? "✓ 저장됨" : "저장됨"}
-        </button>
-      </header>
+          <div className={css.titleBox}>
+            <Link className={css.dayNav} href={`/day/${addDays(date, -1)}`} aria-label="전날">
+              ‹
+            </Link>
+            <h1 className={css.title}>{dayTitle(date)}</h1>
+            <Link className={css.dayNav} href={`/day/${addDays(date, 1)}`} aria-label="다음날">
+              ›
+            </Link>
+          </div>
+          <button
+            type="button"
+            className={`${css.save} ${dirty ? css.saveDirty : ""}`}
+            data-tut="save"
+            onClick={save}
+            disabled={!dirty}
+          >
+            {dirty ? "저장" : savedFlash ? "✓ 저장됨" : "저장됨"}
+          </button>
+        </header>
 
-      <div className={css.dayInfo} data-ui>
-        {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
-        {anniversariesOn(anns, date).map((a) => (
-          <span key={a.id} className={css.ann}>
-            {annEmoji(a.kind)} {a.title}
-            {a.calendar === "lunar" && <small> 음력</small>}
-          </span>
-        ))}
-        <button type="button" className={css.annAdd} onClick={() => setAnnOpen(true)}>
-          + 기념일
-        </button>
+        <div className={css.dayInfo} data-ui>
+          {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
+          {anniversariesOn(anns, date).map((a) => (
+            <span key={a.id} className={css.ann}>
+              {annEmoji(a.kind)} {a.title}
+              {a.calendar === "lunar" && <small> 음력</small>}
+            </span>
+          ))}
+          <button type="button" className={css.annAdd} onClick={() => setAnnOpen(true)}>
+            + 기념일
+          </button>
+        </div>
       </div>
 
       <div
         ref={pageRef}
         className={`${css.page} ${fingerDraw ? css.drawMode : ""} ${eraser ? css.eraseMode : ""} ${coaching ? css.withCoach : ""}`}
-        style={{ minHeight: `max(calc(100dvh - 64px), ${minPageHeight}px)` }}
+        // fills the rest of the screen (no scrolling on an empty page), taller when the handwriting needs it
+        style={{ minHeight: `${minPageHeight}px` }}
         onClick={onPageClick}
         onPointerDownCapture={onPointerDownCapture}
         onPointerMove={onPointerMove}
