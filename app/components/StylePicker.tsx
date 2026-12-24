@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ColorKey, StyleKey } from "../lib/types";
 import {
   COLORS,
@@ -10,11 +10,11 @@ import {
   PEN_OPTIONS,
   STICKERS,
   colorOf,
+  hasStyle,
   normalizeStyles,
   penFor,
-  pickStyle,
-  pickedIn,
-  type Group,
+  toggleStyle,
+  withColor,
   type Option,
 } from "../lib/styles";
 import { textStyleClass } from "./textStyles";
@@ -105,11 +105,18 @@ export default function StylePicker({
   onAddBelow,
   pen,
 }: Props) {
+  // Why a style couldn't be added (two already, or 형광펜 with 색연필).
+  const [alert, setAlert] = useState<string | null>(null);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (alert) setAlert(null);
+      else onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, alert]);
 
   const norm = normalizeStyles(styles);
   const color = colorOf(norm);
@@ -117,34 +124,40 @@ export default function StylePicker({
   /** The style key an option stands for (색깔 → the chosen or first color). */
   const keyFor = (o: Option): StyleKey => (o.key === "color" ? `color-${color ?? "red"}` : o.key);
 
-  const group = (g: Group, label: string, options: Option[]) => {
-    const picked = pickedIn(norm, g);
+  const toggle = (o: Option) => {
+    const r = toggleStyle(norm, keyFor(o));
+    if (r.ok) onChange(r.styles, sticker);
+    else
+      setAlert(
+        r.reason === "clash"
+          ? "형광펜과 색연필은 둘 중 하나만 선택할 수 있어요."
+          : "최대 2개까지 선택할 수 있어요. 하나를 해제하고 골라 주세요.",
+      );
+  };
+  const full = norm.length >= MAX_STYLES;
+
+  // Any two of all the options; 얇은 + 두꺼운 together show as 두꺼운.
+  const group = (label: string, options: Option[]) => {
     return (
       <section className={css.group}>
-        <h3 className={css.groupTitle}>
-          {label} <span>하나만</span>
-        </h3>
+        <h3 className={css.groupTitle}>{label}</h3>
         <ul className={css.list}>
           {options.map((o) => {
-            const checked = picked === o.key;
+            const checked = hasStyle(norm, o.key);
             const sample: StyleKey[] = [keyFor(o)];
             return (
               <li key={o.key}>
-                <label className={css.row}>
+                <label className={`${css.row} ${full && !checked ? css.disabled : ""}`}>
                   <span className={textStyleClass(sample)}>
                     {o.key === "sticker" ? `${sticker} ${o.label}` : o.label}
                   </span>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => onChange(pickStyle(norm, g, checked ? null : keyFor(o)), sticker)}
-                  />
+                  <input type="checkbox" checked={checked} onChange={() => toggle(o)} />
                   <span className={css.check} aria-hidden>
                     ✓
                   </span>
                 </label>
                 {o.key === "color" && checked && (
-                  <Swatches value={color} onPick={(c) => onChange(pickStyle(norm, g, `color-${c}`), sticker)} />
+                  <Swatches value={color} onPick={(c) => onChange(withColor(norm, c), sticker)} />
                 )}
                 {o.key === "sticker" && checked && <StickerRow value={sticker} onPick={(st) => onChange(norm, st)} />}
               </li>
@@ -183,9 +196,10 @@ export default function StylePicker({
   );
 
   return (
-    <div className={css.backdrop} onClick={onClose} data-nogesture>
+    // Phones: a full-screen popup with 완료 pinned to the bottom. Wider screens: a sheet.
+    <div className={`${css.backdrop} ${css.fullBackdrop}`} onClick={onClose} data-nogesture>
       <div
-        className={css.sheet}
+        className={`${css.sheet} ${css.full}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -201,51 +215,71 @@ export default function StylePicker({
           )}
         </div>
 
-        {subtitle && <p className={css.subtitle}>{subtitle}</p>}
+        <div className={css.body}>
+          {subtitle && <p className={css.subtitle}>{subtitle}</p>}
 
-        {!locked && (
-          <div className={css.preview}>
-            {pen ? (
-              <PenPreview styles={norm} sticker={sticker} />
-            ) : (
-              <>
-                {norm.includes("sticker") && <span className={css.previewSticker}>{sticker}</span>}
-                <span className={`${textStyleClass(norm)} ${struck ? css.struck : ""}`}>미리보기 · 3시 병원</span>
-              </>
-            )}
-          </div>
-        )}
+          {!locked && (
+            <div className={css.preview}>
+              {pen ? (
+                <PenPreview styles={norm} sticker={sticker} />
+              ) : (
+                <>
+                  {norm.includes("sticker") && <span className={css.previewSticker}>{sticker}</span>}
+                  <span className={`${textStyleClass(norm)} ${struck ? css.struck : ""}`}>미리보기 · 3시 병원</span>
+                </>
+              )}
+            </div>
+          )}
 
-        {locked && <p className={css.lockNote}>다른 사람이 쓴 줄이에요. 줄바꿈과 취소선만 할 수 있어요.</p>}
+          {locked && <p className={css.lockNote}>다른 사람이 쓴 줄이에요. 줄바꿈과 취소선만 할 수 있어요.</p>}
 
-        {onStrike && (
-          <label className={`${css.row} ${css.strikeRow}`}>
-            <span className={css.struck}>이 줄 취소선</span>
-            <input type="checkbox" checked={!!struck} onChange={() => onStrike(!struck)} />
-            <span className={css.check} aria-hidden>
-              ✓
-            </span>
-          </label>
-        )}
+          {onStrike && (
+            <label className={`${css.row} ${css.strikeRow}`}>
+              <span className={css.struck}>이 줄 취소선</span>
+              <input type="checkbox" checked={!!struck} onChange={() => onStrike(!struck)} />
+              <span className={css.check} aria-hidden>
+                ✓
+              </span>
+            </label>
+          )}
 
-        {locked && onAddBelow && (
-          <button type="button" className={css.addBelow} onClick={onAddBelow}>
-            ↵ 이 줄 아래에 새 줄 쓰기
+          {locked && onAddBelow && (
+            <button type="button" className={css.addBelow} onClick={onAddBelow}>
+              ↵ 이 줄 아래에 새 줄 쓰기
+            </button>
+          )}
+
+          {!locked && pen && penList}
+          {!locked && !pen && (
+            <div className={css.groups}>
+              {group("글씨", FONT_OPTIONS)}
+              {group("꾸미기", DECO_OPTIONS)}
+            </div>
+          )}
+
+          {!locked && !pen && (
+            <p className={css.hint}>
+              최대 2개까지 함께 적용돼요. 얇은·두꺼운 글씨를 같이 고르면 두꺼운 글씨로 보이고, 형광펜과 색연필은 둘 중
+              하나만 돼요.
+            </p>
+          )}
+        </div>
+        <div className={css.footer}>
+          <button type="button" className={css.done} onClick={onClose}>
+            완료
           </button>
-        )}
+        </div>
 
-        {!locked && pen && penList}
-        {!locked && !pen && (
-          <div className={css.groups}>
-            {group("font", "글씨", FONT_OPTIONS)}
-            {group("deco", "꾸미기", DECO_OPTIONS)}
+        {alert && (
+          <div className={css.alertCatch} onClick={() => setAlert(null)}>
+            <div className={css.alert} role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+              <p>{alert}</p>
+              <button type="button" onClick={() => setAlert(null)} autoFocus>
+                확인
+              </button>
+            </div>
           </div>
         )}
-
-        {!locked && !pen && <p className={css.hint}>글씨에서 하나, 꾸미기에서 하나 — 최대 2개가 함께 적용돼요.</p>}
-        <button type="button" className={css.done} onClick={onClose}>
-          완료
-        </button>
       </div>
     </div>
   );

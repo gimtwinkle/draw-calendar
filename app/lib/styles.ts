@@ -37,38 +37,56 @@ export const colorOf = (styles: StyleKey[]): ColorKey | null => {
   return c ? (c.slice(6) as ColorKey) : null;
 };
 
-/** Older styles written as today's: 빨간 두꺼운 → 두꺼운 + 빨강, 작은 서브 → 얇은. */
+/** 형광펜 and 색연필 both shade under the words, so only one of them at a time. */
+const clashes = (a: StyleKey, b: StyleKey) =>
+  (a === "highlight" && b === "pencil") || (a === "pencil" && b === "highlight");
+
+/**
+ * Up to two styles, any mix (one color, never 형광펜 with 색연필), in the order picked.
+ * Older styles are written as today's: 빨간 두꺼운 → 두꺼운 + 빨강, 작은 서브 → 얇은.
+ */
 export function normalizeStyles(styles: StyleKey[]): StyleKey[] {
   const out: StyleKey[] = [];
+  const add = (k: StyleKey) => {
+    if (!groupOf(k) || out.includes(k)) return;
+    if (isColor(k) && out.some(isColor)) return;
+    if (out.some((o) => clashes(o, k))) return;
+    out.push(k);
+  };
   for (const k of styles) {
-    if (k === "redBold") out.push("bold", "color-red");
-    else if (k === "sub") out.push("thin");
-    else if (k !== "normal") out.push(k);
+    if (k === "redBold") {
+      add("bold");
+      add("color-red");
+    } else if (k === "sub") add("thin");
+    else add(k);
   }
-  const font = out.find((k) => k === "thin" || k === "bold");
-  const deco = out.find((k) => groupOf(k) === "deco");
-  return [font, deco].filter(Boolean) as StyleKey[];
+  return out.slice(0, MAX_STYLES);
 }
+
+export type ToggleResult = { ok: true; styles: StyleKey[] } | { ok: false; reason: "max" | "clash" };
+
+/** Turn a style on or off (색깔 stands for any color). Says why when it can't be added. */
+export function toggleStyle(styles: StyleKey[], key: StyleKey): ToggleResult {
+  const cur = normalizeStyles(styles);
+  const same = (k: StyleKey) => (isColor(key) ? isColor(k) : k === key);
+  if (cur.some(same)) return { ok: true, styles: cur.filter((k) => !same(k)) };
+  if (cur.some((k) => clashes(k, key))) return { ok: false, reason: "clash" };
+  if (cur.length >= MAX_STYLES) return { ok: false, reason: "max" };
+  return { ok: true, styles: [...cur, key] };
+}
+
+/** Whether an option is on (색깔: any color). */
+export const hasStyle = (styles: StyleKey[], key: Option["key"]) =>
+  normalizeStyles(styles).some((k) => (key === "color" ? isColor(k) : k === key));
+
+/** Swap the color, keeping the rest. */
+export const withColor = (styles: StyleKey[], c: ColorKey): StyleKey[] =>
+  normalizeStyles(styles).map((k) => (isColor(k) ? (`color-${c}` as StyleKey) : k));
 
 export function groupOf(k: StyleKey): Group | null {
   if (k === "thin" || k === "bold") return "font";
   if (k === "highlight" || k === "pencil" || k === "sticker" || isColor(k)) return "deco";
   return null;
-}
-
-/** The chosen key of a group (color-* counts as "color"). */
-export function pickedIn(styles: StyleKey[], g: Group): Option["key"] | null {
-  const k = normalizeStyles(styles).find((x) => groupOf(x) === g);
-  if (!k) return null;
-  return isColor(k) ? "color" : (k as Option["key"]);
-}
-
-/** Choose `key` for its group (replacing that group's choice), or clear it if it was chosen. */
-export function pickStyle(styles: StyleKey[], g: Group, key: StyleKey | null): StyleKey[] {
-  const rest = normalizeStyles(styles).filter((k) => groupOf(k) !== g);
-  const next = key ? [...rest, key] : rest;
-  // keep 글씨 first, then 꾸미기
-  return next.sort((a, b) => (groupOf(a) === "font" ? -1 : 0) - (groupOf(b) === "font" ? -1 : 0));
 }
 
 function keyLabel(k: StyleKey): string {

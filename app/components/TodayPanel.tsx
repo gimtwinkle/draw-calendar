@@ -7,6 +7,7 @@ import { styledRest } from "../lib/runs";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
 import type { DayDoc, Entry } from "../lib/types";
 import InkThumb from "./InkThumb";
+import { PanelDecor } from "./YearEndDecor";
 import { tutorialEvent } from "../lib/tutorial";
 import { textStyleClass } from "./textStyles";
 import picker from "./StylePicker.module.css";
@@ -38,11 +39,14 @@ export default function TodayPanel({
   doc,
   open,
   onOpenChange: setOpen,
+  festive = false,
 }: {
   date: string;
   doc: DayDoc | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 연말 theme: dressed with a lantern and snow */
+  festive?: boolean;
 }) {
   const entries = sortKeepingFixes(doc?.entries ?? []);
   const hasInk = !!doc && doc.strokes.length > 0;
@@ -65,7 +69,13 @@ export default function TodayPanel({
 
   return (
     <>
-      <button type="button" className={css.peek} onClick={() => setOpen(true)} aria-label="오늘 일정 크게 보기" data-tut="today">
+      <button
+        type="button"
+        className={`${css.peek} ${festive ? css.xmas : ""}`}
+        onClick={() => setOpen(true)}
+        aria-label="오늘 일정 크게 보기"
+        data-tut="today"
+      >
         <span className={css.grip} aria-hidden />
         <span className={css.head}>
           <b>오늘</b> {dayTitle(date)}
@@ -81,6 +91,7 @@ export default function TodayPanel({
             {entries.length === 0 && hasInk && <li className={css.inkNote}>✍️ 손글씨 메모</li>}
           </ul>
         )}
+        {festive && <PanelDecor />}
       </button>
 
       {open && (
