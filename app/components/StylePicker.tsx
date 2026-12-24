@@ -137,10 +137,9 @@ export default function StylePicker({
   const full = norm.length >= MAX_STYLES;
 
   // Any two of all the options; 얇은 + 두꺼운 together show as 두꺼운.
-  const group = (label: string, options: Option[]) => {
+  const group = (options: Option[]) => {
     return (
       <section className={css.group}>
-        <h3 className={css.groupTitle}>{label}</h3>
         <ul className={css.list}>
           {options.map((o) => {
             const checked = hasStyle(norm, o.key);
@@ -252,8 +251,8 @@ export default function StylePicker({
           {!locked && pen && penList}
           {!locked && !pen && (
             <div className={css.groups}>
-              {group("글씨", FONT_OPTIONS)}
-              {group("꾸미기", DECO_OPTIONS)}
+              {group(FONT_OPTIONS)}
+              {group(DECO_OPTIONS)}
             </div>
           )}
 

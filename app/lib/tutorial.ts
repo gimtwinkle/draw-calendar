@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { account } from "./account";
-import { getPad, getPhone } from "./device";
+import { getPad, getPhone, getTouch } from "./device";
 
 /**
  * A hands-on tutorial: each step asks the user to actually do something, and moves
@@ -21,8 +21,8 @@ export interface Step {
   button?: string;
   /** what to point at: the first selector that finds something on screen */
   target?: string[];
-  /** only on tablets / phones */
-  only?: "pad" | "phone";
+  /** only on tablets / phones / touch screens */
+  only?: "pad" | "phone" | "touch";
   /** "server": signing in is possible here; "signedIn": signed in */
   needs?: "server" | "signedIn";
 }
@@ -88,6 +88,14 @@ export const STEPS: Step[] = [
     body: "필기하다가 두 번 톡톡 치면 펜을 고를 수 있어요. 해 보세요.",
     wait: "picker-pen",
     only: "pad",
+  },
+  {
+    id: "swipe",
+    page: "day",
+    title: "다음 날로 넘기기",
+    body: "글씨가 없는 곳을 손가락으로 위로 쓱 밀어 보세요. 다음 날로 넘어가요. 아래로 밀면 전날로 돌아와요.",
+    wait: "swipe-day",
+    only: "touch",
   },
   {
     id: "back",
@@ -176,6 +184,7 @@ export const STEPS: Step[] = [
 export function applies(st: Step): boolean {
   if (st.only === "pad" && !getPad()) return false;
   if (st.only === "phone" && !getPhone()) return false;
+  if (st.only === "touch" && !getTouch()) return false;
   const status = account().status;
   if (st.needs === "server" && status === "off") return false;
   if (st.needs === "signedIn" && status !== "ready") return false;
