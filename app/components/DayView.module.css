@@ -57,24 +57,6 @@
   color: var(--muted);
 }
 
-.save {
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.saveDirty {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
 .toolbar {
   position: fixed;
   z-index: 20;
@@ -376,15 +358,27 @@
   color: var(--muted);
 }
 
+/* top right: add an anniversary, easy to spot */
 .annAdd {
-  margin-left: auto;
+  height: 36px;
+  padding: 0 14px;
   font: inherit;
-  font-size: 13px;
-  border: 1px dashed var(--line);
-  background: transparent;
-  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
   border-radius: 999px;
-  padding: 3px 10px;
+  cursor: pointer;
+}
+
+.annAdd:active {
+  transform: scale(0.96);
+}
+
+.ann {
+  font: inherit;
   cursor: pointer;
 }
 
@@ -403,4 +397,50 @@
 
 .page {
   isolation: isolate;
+}
+
+/* 저장 that follows the writing: under the line, at the page edge */
+.followSave {
+  position: fixed;
+  z-index: 15;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  white-space: nowrap;
+  animation: followIn 0.18s ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.followSave:active {
+  transform: scale(0.96);
+}
+
+@keyframes followIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* "✓ 저장됨" for a moment where 저장 was */
+.followSaved {
+  position: fixed;
+  z-index: 15;
+  height: 34px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+  animation: followIn 0.18s ease-out;
 }

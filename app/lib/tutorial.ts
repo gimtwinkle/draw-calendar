@@ -68,7 +68,7 @@ export const STEPS: Step[] = [
     id: "sort",
     page: "day",
     title: "시간순 정리",
-    body: "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰고 저장을 눌러 보세요. 시간순으로 정리돼요.",
+    body: "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰고 잠깐 멈추면 글씨 옆에 ‘✓ 저장’이 떠요. 눌러 보세요. 시간순으로 정리돼요.",
     wait: "saved",
     target: ["[data-tut=save]"],
   },

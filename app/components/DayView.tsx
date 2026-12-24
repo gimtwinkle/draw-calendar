@@ -51,6 +51,35 @@ type PickerTarget =
 const DOUBLE_TAP_MS = 350;
 const ERASER_RADIUS = 16;
 const SAVE_DELAY_MS = 400;
+/** 저장 next to the writing shows this long after you stop writing… */
+const FOLLOW_DELAY_MS = 700;
+/** …and ignores taps for this long after it shows. */
+const FOLLOW_GUARD_MS = 400;
+/** its size, and the room kept between it and the words */
+const FOLLOW_W = 80;
+const FOLLOW_H = 34;
+const FOLLOW_GAP = 18;
+
+/** Where a line's text ends on screen (an empty line: its start). */
+function lineEnd(el: Element): { right: number; mid: number; bottom: number } {
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  const rects = [...r.getClientRects()].filter((x) => x.width > 0);
+  const box = el.getBoundingClientRect();
+  const lastRect = rects[rects.length - 1];
+  if (!lastRect) return { right: box.left, mid: box.top + box.height / 2, bottom: box.bottom };
+  return { right: lastRect.right, mid: (lastRect.top + lastRect.bottom) / 2, bottom: Math.max(lastRect.bottom, box.bottom) };
+}
+
+/** How far right a line's first row of text reaches. */
+function firstLineRight(el: Element): number {
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  const rects = [...r.getClientRects()].filter((x) => x.width > 0);
+  if (!rects.length) return el.getBoundingClientRect().left;
+  const row = rects.filter((x) => x.top < rects[0].bottom - 2);
+  return Math.max(...row.map((x) => x.right));
+}
 
 const clock = () => Date.now();
 const tapClock = () => performance.now();
@@ -265,7 +294,25 @@ export default function DayView() {
   const history = useRef<Stroke[][]>([]);
 
   const pageRef = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
   const saveTimer = useRef<number | undefined>(undefined);
+
+  // ---------- 저장 that follows the writing ----------
+  // Shows a moment after you stop writing, at the right edge in a free spot by the line you wrote
+  // (or under your last stroke), never on top of words, the top bar, the toolbar or the keyboard.
+  const [follow, setFollow] = useState<{ top: number; right: number } | null>(null);
+  /** where 저장 was tapped, for a moment of "✓ 저장됨" there */
+  const [savedAt, setSavedAt] = useState<{ top: number; right: number } | null>(null);
+  const lastWrite = useRef<"text" | "ink">("text");
+  const followTimer = useRef(0);
+  const followShownAt = useRef(0);
+  const placeFollowRef = useRef<() => void>(() => {});
+  const scheduleFollow = useCallback((what: "text" | "ink") => {
+    lastWrite.current = what;
+    setFollow(null);
+    window.clearTimeout(followTimer.current);
+    followTimer.current = window.setTimeout(() => placeFollowRef.current(), FOLLOW_DELAY_MS);
+  }, []);
   const [pageSize, setPageSize] = useState({ w: 1000, h: 1300 });
 
   // ---------- persistence ----------
@@ -311,13 +358,89 @@ export default function DayView() {
       if (!transaction.getMeta(ALLOW_FOREIGN)) {
         dirtyRef.current = true;
         setDirty(true);
+        scheduleFollow("text");
         // a line with at least two words, e.g. "3시 병원"
         if (/\S\s+\S/.test(ed.state.doc.textBetween(0, ed.state.doc.content.size, "\n"))) tutorialEvent("typed");
       }
       persistSoon();
     },
     onTransaction: () => setTick((t) => t + 1),
+    // moving the caret to another line with unsaved changes: 저장 moves along
+    onSelectionUpdate: () => {
+      if (dirtyRef.current) scheduleFollow("text");
+    },
   });
+
+  const placeFollow = useCallback(() => {
+    const page = pageRef.current;
+    if (!page || !editor || editor.isDestroyed || !dirtyRef.current) return setFollow(null);
+    const pr = page.getBoundingClientRect();
+    const edge = pr.right - 10; // the button's right edge
+    let top: number;
+    const last = strokesRef.current[strokesRef.current.length - 1];
+    if (lastWrite.current === "ink" && last) {
+      // just under the last stroke
+      const k = pr.width / 1000;
+      top = pr.top + Math.max(...last.points.map((p) => p[1])) * k + 8;
+    } else {
+      // A free spot by the line being written, so it never covers words:
+      // the end of this line → the line below, if that one is short → under the last line.
+      const fits = (right: number) => right + FOLLOW_GAP + FOLLOW_W <= edge;
+      let line: Element | null = null;
+      try {
+        const at = editor.view.domAtPos(editor.state.selection.head).node;
+        line = (at.nodeType === 1 ? (at as Element) : at.parentElement)?.closest(".ProseMirror > *") ?? null;
+      } catch {
+        line = null;
+      }
+      if (!line) return setFollow(null);
+      const end = lineEnd(line);
+      const next = line.nextElementSibling;
+      if (fits(end.right)) top = end.mid - FOLLOW_H / 2;
+      else if (!next || fits(firstLineRight(next))) top = end.bottom + 6;
+      else {
+        const lastLine = line.parentElement!.lastElementChild!;
+        const tail = lineEnd(lastLine);
+        top = fits(tail.right) ? tail.mid - FOLLOW_H / 2 : tail.bottom + 6;
+      }
+    }
+    const vv = window.visualViewport;
+    const viewTop = (topRef.current?.getBoundingClientRect().bottom ?? 0) + 8;
+    const viewBottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 76; // above the toolbar / keyboard
+    setFollow({
+      top: Math.round(Math.min(Math.max(top, viewTop), viewBottom - FOLLOW_H)),
+      right: Math.round(window.innerWidth - edge),
+    });
+    followShownAt.current = performance.now();
+  }, [editor]);
+  useEffect(() => {
+    placeFollowRef.current = placeFollow;
+  }, [placeFollow]);
+
+  // Keep it in place while the page scrolls or the keyboard opens.
+  const followOn = !!follow;
+  useEffect(() => {
+    if (!followOn) return;
+    let raf = 0;
+    const again = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => placeFollowRef.current());
+    };
+    window.addEventListener("scroll", again, { passive: true });
+    window.addEventListener("resize", again);
+    window.visualViewport?.addEventListener("resize", again);
+    window.visualViewport?.addEventListener("scroll", again);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", again);
+      window.removeEventListener("resize", again);
+      window.visualViewport?.removeEventListener("resize", again);
+      window.visualViewport?.removeEventListener("scroll", again);
+    };
+  }, [followOn]);
+
+  // Once saved it is hidden (it only shows while `dirty`); a new edit places it again.
+  useEffect(() => () => window.clearTimeout(followTimer.current), []);
 
   const refresh = useCallback(() => {
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(REFRESH, true));
@@ -604,6 +727,7 @@ export default function DayView() {
     // Handwriting is kept as it's drawn, but 저장 lights up for it just like for typing.
     dirtyRef.current = true;
     setDirty(true);
+    scheduleFollow("ink");
     persistSoon();
   };
 
@@ -799,7 +923,7 @@ export default function DayView() {
   return (
     <main className={css.wrap}>
       {/* The header and the anniversary row stay on top while the page scrolls. */}
-      <div className={css.top}>
+      <div className={css.top} ref={topRef}>
         <header className={css.header}>
           <Link className={css.back} href={`/?m=${month}`} data-tut="back">
             ‹ {Number(month.slice(5))}월
@@ -813,29 +937,22 @@ export default function DayView() {
               ›
             </Link>
           </div>
-          <button
-            type="button"
-            className={`${css.save} ${dirty ? css.saveDirty : ""}`}
-            data-tut="save"
-            onClick={save}
-            disabled={!dirty}
-          >
-            {dirty ? "저장" : savedFlash ? "✓ 저장됨" : "저장됨"}
+          <button type="button" className={css.annAdd} onClick={() => setAnnOpen(true)} data-ui>
+            🎉 기념일
           </button>
         </header>
 
-        <div className={css.dayInfo} data-ui>
-          {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
-          {anniversariesOn(anns, date).map((a) => (
-            <span key={a.id} className={css.ann}>
-              {annEmoji(a.kind)} {a.title}
-              {a.calendar === "lunar" && <small> 음력</small>}
-            </span>
-          ))}
-          <button type="button" className={css.annAdd} onClick={() => setAnnOpen(true)}>
-            + 기념일
-          </button>
-        </div>
+        {(holidayName(date) || anniversariesOn(anns, date).length > 0) && (
+          <div className={css.dayInfo} data-ui>
+            {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
+            {anniversariesOn(anns, date).map((a) => (
+              <button key={a.id} type="button" className={css.ann} onClick={() => setAnnOpen(true)}>
+                {annEmoji(a.kind)} {a.title}
+                {a.calendar === "lunar" && <small> 음력</small>}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div
@@ -937,6 +1054,30 @@ export default function DayView() {
         </>
         )}
       </div>
+
+      {follow && dirty && !picker && (
+        <button
+          type="button"
+          className={css.followSave}
+          style={{ top: follow.top, right: follow.right }}
+          // a tap the moment it appears is most likely meant for the page
+          onClick={() => {
+            if (performance.now() - followShownAt.current < FOLLOW_GUARD_MS) return;
+            setSavedAt(follow);
+            save();
+          }}
+          onPointerDown={(e) => e.preventDefault()} // keeps the keyboard and caret where they are until it saves
+          data-ui
+          data-tut="save"
+        >
+          ✓ 저장
+        </button>
+      )}
+      {savedFlash && savedAt && !dirty && (
+        <span className={css.followSaved} style={{ top: savedAt.top, right: savedAt.right }} aria-live="polite">
+          ✓ 저장됨
+        </span>
+      )}
 
       {picker?.kind === "pen" && (
         <StylePicker
