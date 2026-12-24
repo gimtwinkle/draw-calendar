@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useIsPhone } from "../lib/device";
+import { getTouch, useIsPhone } from "../lib/device";
 import { useAccount, useIsShared } from "../lib/account";
 import { useMyName } from "../lib/me";
 import { STEPS, applies, nextStep, skipTutorial, tutorialEvent, useTutorial, type Page } from "../lib/tutorial";
@@ -74,7 +74,7 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
   // On the wrong page (e.g. went back to the month mid-way): say how to get back on track.
   const body =
     here || t.cheer
-      ? (phone && step.phoneBody) || step.body
+      ? (phone && step.phoneBody) || (!getTouch() && step.pcBody) || step.body
       : step.page === "day"
         ? "이어서 하려면 날짜를 하나 눌러 들어가세요."
         : "이어서 하려면 왼쪽 위를 눌러 달력으로 돌아가세요.";
