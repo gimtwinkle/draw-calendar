@@ -10,8 +10,8 @@ import { addDays, addMonthsKeepDay, dayTitle, fromKey } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
 import { useIsPad } from "../lib/device";
-import { myId, myName } from "../lib/me";
-import { useAccount } from "../lib/account";
+import { myId, myName, useMyName } from "../lib/me";
+import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
 import { errText } from "../lib/account";
 import NameSetup from "./NameSetup";
@@ -290,7 +290,9 @@ export default function DayView() {
   // ---------- editor ----------
   const [ctx] = useState<PlannerContext>(() => ({
     me: () => meRef.current,
-    myName: () => myName() ?? "나",
+    myName: () => myName() ?? "",
+    showNames: isShared,
+    memberName,
     current: () => currentRef.current,
     flashIds: () => flashRef.current,
   }));
@@ -320,6 +322,13 @@ export default function DayView() {
   const refresh = useCallback(() => {
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(REFRESH, true));
   }, [editor]);
+
+  // Name tags appear (or go) when the schedule becomes shared, or the name changes.
+  const shared = useIsShared();
+  const myNameNow = useMyName();
+  useEffect(() => {
+    refresh();
+  }, [shared, myNameNow, refresh]);
 
   const setCurrent = (styles: StyleKey[], sticker: string) => {
     currentRef.current = { styles, sticker };
