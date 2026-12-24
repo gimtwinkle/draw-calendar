@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { LAYOUTS, THEMES, ownsTheme, setLayout, setTheme, useLayout, useTheme, type Theme } from "../lib/theme";
 import picker from "./StylePicker.module.css";
+import TextSizePicker from "./TextSizePicker";
 import css from "./ThemeSheet.module.css";
 
 function Lock({ t }: { t: Theme }) {
@@ -47,10 +48,7 @@ export default function ThemeSheet({ onClose }: { onClose: () => void }) {
               aria-pressed={layout === l.id}
             >
               {/* a tiny drawing of the layout */}
-              <span
-                className={`${css.mini} ${l.id === "grid" ? css.miniGrid : css.miniWeek}`}
-                aria-hidden
-              >
+              <span className={`${css.mini} ${l.id === "grid" ? css.miniGrid : css.miniWeek}`} aria-hidden>
                 {Array.from({ length: l.id === "grid" ? 21 : 9 }, (_, i) => (
                   <span key={i} />
                 ))}
@@ -60,6 +58,9 @@ export default function ThemeSheet({ onClose }: { onClose: () => void }) {
             </button>
           ))}
         </div>
+
+        <h3 className={css.label}>글씨 크기</h3>
+        <TextSizePicker />
 
         <h3 className={css.label}>컬러</h3>
         <div className={css.colors}>

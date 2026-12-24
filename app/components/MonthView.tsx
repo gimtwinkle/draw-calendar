@@ -30,8 +30,12 @@ import PeriodSheet from "./PeriodSheet";
 import { dragged, periodBg, weekSegments, type Period } from "../lib/period";
 import { useRangeDrag } from "../lib/rangeDrag";
 import ThemeSheet from "./ThemeSheet";
+import ImageSheet from "./ImageSheet";
 import { DayDecor, Scene } from "./YearEndDecor";
 import css from "./MonthView.module.css";
+
+/** How long the title is held before the image sheet opens. */
+const HOLD_IMAGE_MS = 1000;
 
 export default function MonthView() {
   const params = useSearchParams();
@@ -72,6 +76,43 @@ export default function MonthView() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const festive = !!useTheme().festive;
+
+  // The month as an image (share, save, wallpaper): hold the title a moment, or pick it from the menu.
+  const [imageOpen, setImageOpen] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
+  // the finger that opened it is still down: its lift must not close the sheet it lands on
+  const heldOpen = useRef(false);
+  const endHold = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer);
+    hold.current = null;
+    setHolding(false);
+  };
+  const titleHold = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === "mouse") return; // a click opens the pickers; computers have the image button
+      endHold();
+      const timer = window.setTimeout(() => {
+        hold.current = null;
+        setHolding(false);
+        heldOpen.current = true;
+        const lifted = () => window.setTimeout(() => (heldOpen.current = false), 400);
+        window.addEventListener("pointerup", lifted, { once: true });
+        window.addEventListener("pointercancel", lifted, { once: true });
+        navigator.vibrate?.(12);
+        setImageOpen(true);
+      }, HOLD_IMAGE_MS);
+      hold.current = { timer, x: e.clientX, y: e.clientY };
+      setHolding(true);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const h = hold.current;
+      if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) endHold();
+    },
+    onPointerUp: endHold,
+    onPointerCancel: endHold,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  };
 
   // Period schedules: drag across days to make one; tap its bar to change it.
   const [periods, setPeriods] = useState<Period[]>([]);
@@ -197,7 +238,7 @@ export default function MonthView() {
           ‹
         </Link>
         {/* Year and month are pickers (the phone's own wheel); the year one can also open the whole year. */}
-        <h1 className={css.title}>
+        <h1 className={css.title} {...titleHold}>
           <label className={css.pick}>
             <span className={css.year}>{y}년</span>
             <select
@@ -234,6 +275,12 @@ export default function MonthView() {
               ))}
             </select>
           </label>
+          {/* holding the title: a ring fills up, then the image sheet opens */}
+          {holding && (
+            <svg className={css.holdRing} viewBox="0 0 24 24" aria-hidden>
+              <circle cx="12" cy="12" r="9" />
+            </svg>
+          )}
         </h1>
         <Link
           className={`${css.nav} ${css.wideOnly}`}
@@ -345,6 +392,28 @@ export default function MonthView() {
         </button>
         <button
           type="button"
+          className={`${css.iconBtn} ${css.wideOnly}`}
+          onClick={() => setImageOpen(true)}
+          aria-label="달력 이미지로 저장"
+          title="달력 이미지로 저장"
+        >
+          {/* a picture: the month as an image */}
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+            <circle cx="9" cy="9.5" r="1.6" />
+            <path d="M20.5 15.5l-4.5-4.5-7.5 8.5" />
+          </svg>
+        </button>
+        <button
+          type="button"
           className={`${css.help} ${css.wideOnly}`}
           onClick={() => setThemeOpen(true)}
           aria-label="테마"
@@ -394,6 +463,16 @@ export default function MonthView() {
                 }}
               >
                 근무 입력
+              </button>
+              <button
+                type="button"
+                className={css.menuItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setImageOpen(true);
+                }}
+              >
+                달력 이미지로 저장
               </button>
               <button
                 type="button"
@@ -678,10 +757,16 @@ export default function MonthView() {
           </div>
         </div>
       )}
-      <Tutorial page="month" overSheet={accountOpen || themeOpen || !!periodSheet || stamping} />
+      <Tutorial page="month" overSheet={accountOpen || themeOpen || imageOpen || !!periodSheet || stamping} />
       <NameSetup />
       {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
       {themeOpen && <ThemeSheet onClose={() => setThemeOpen(false)} />}
+      {imageOpen && (
+        <ImageSheet
+          month={{ year: y, month: mi, docs, periods, shifts, anns, today }}
+          onClose={() => !heldOpen.current && setImageOpen(false)}
+        />
+      )}
       {periodSheet && (
         <PeriodSheet
           start={periodSheet.start}

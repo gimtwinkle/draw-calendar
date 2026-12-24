@@ -74,6 +74,8 @@ export const LAYOUTS: { id: Layout; name: string; desc: string }[] = [
   { id: "week", name: "주", desc: "토요일부터 다음 일요일까지 아홉 칸" },
 ];
 export const THEME_KEY = "draw-calendar:theme";
+/** the calendar's text size (see textSize.ts); here so the early script can set it too */
+export const TEXT_SIZE_KEY = "draw-calendar:textSize";
 /** Themes bought on this device. Purchases will live on the account once there's a store. */
 export const THEMES_OWNED = "draw-calendar:themes-owned";
 
@@ -96,4 +98,4 @@ export function ownsTheme(t: Theme): boolean {
  */
 export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem(${JSON.stringify(THEME_KEY)});var c=${JSON.stringify(
   Object.fromEntries(THEMES.map((t) => [t.id, t.swatch[0]])),
-)};if(t&&c[t]){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})()`;
+)};if(t&&c[t]){document.documentElement.setAttribute("data-theme",t);}var s=localStorage.getItem(${JSON.stringify(TEXT_SIZE_KEY)});if(s==="large"||s==="xlarge"){document.documentElement.setAttribute("data-size",s);}}catch(e){}})()`;

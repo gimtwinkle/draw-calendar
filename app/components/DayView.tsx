@@ -15,7 +15,17 @@ import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
 import { errText } from "../lib/account";
 import NameSetup from "./NameSetup";
-import { loadAnniversaries, loadDay, loadPeriods, loadShifts, saveAnniversaries, saveDay } from "../lib/store";
+import {
+  loadAnniversaries,
+  loadDay,
+  loadPeriods,
+  loadPhoto,
+  loadShifts,
+  saveAnniversaries,
+  saveDay,
+  savePhoto,
+} from "../lib/store";
+import { shrinkPhoto } from "../lib/photo";
 import { shiftOf, type Shifts } from "../lib/shift";
 import { periodBg, periodsOn, type Period } from "../lib/period";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
@@ -270,6 +280,23 @@ export default function DayView() {
     if (source !== "loading") loadShifts().then(setShifts);
   }, [source]);
   const shift = shiftOf(shifts[date]);
+
+  // One photo per day, above the page. Kept with the day it was loaded for, so another day's never shows.
+  const [photoOf, setPhotoOf] = useState<{ day: string; data: string | null } | null>(null);
+  const photo = photoOf?.day === date ? photoOf.data : null;
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (source === "loading") return;
+    let alive = true;
+    loadPhoto(date)
+      .then((data) => alive && setPhotoOf({ day: date, data }))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [source, date]);
   const changeAnns = (list: Anniversary[]) => {
     setAnns(list);
     void saveAnniversaries(list);
@@ -525,6 +552,10 @@ export default function DayView() {
       if (c.kind === "anniversary") return void loadAnniversaries().then(setAnns);
       if (c.kind === "period") return void loadPeriods().then(setPeriods);
       if (c.kind === "shift") return void loadShifts().then(setShifts);
+      if (c.kind === "photo") {
+        if (c.day === dateRef.current) void loadPhoto(c.day).then((data) => setPhotoOf({ day: c.day, data }));
+        return;
+      }
       if (c.kind === "members" || c.kind === "reconnected") return;
       if (c.day !== dateRef.current || loadedRef.current !== dateRef.current) return;
       if (c.kind === "stroke") {
@@ -949,6 +980,30 @@ export default function DayView() {
   const lockedLine = picker?.kind === "locked" && editor ? findLine(editor, picker.id) : null;
   const rangeInfo = picker?.kind === "range" && editor ? rangeStyles(editor, picker.from, picker.to) : null;
 
+  // 사진: pick one (it replaces the day's photo), or take it off
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      const data = await shrinkPhoto(file);
+      setPhotoOf({ day: date, data });
+      await savePhoto(date, data);
+    } catch (err) {
+      say(`사진을 넣지 못했어요. ${errText(err)}`);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+  const removePhoto = async () => {
+    setPhotoOpen(false);
+    setPhotoOf({ day: date, data: null });
+    try {
+      await savePhoto(date, null);
+    } catch (err) {
+      say(`사진을 지우지 못했어요. ${errText(err)}`);
+    }
+  };
+
   return (
     <main className={css.wrap}>
       {/* The header and the anniversary row stay on top while the page scrolls. */}
@@ -998,6 +1053,14 @@ export default function DayView() {
         )}
       </div>
 
+      {/* the day's photo (one at most): tap to see it whole, change it or take it off */}
+      {photo && (
+        <button type="button" className={css.photo} onClick={() => setPhotoOpen(true)} data-ui aria-label="사진 크게 보기">
+          {/* eslint-disable-next-line @next/next/no-img-element -- the day's own photo, a data URL */}
+          <img src={photo} alt="" />
+        </button>
+      )}
+
       <div
         ref={pageRef}
         className={`${css.page} ${fingerDraw ? css.drawMode : ""} ${eraser ? css.eraseMode : ""} ${coaching ? css.withCoach : ""}`}
@@ -1041,6 +1104,33 @@ export default function DayView() {
       </div>
 
       <div className={css.toolbar} data-ui>
+        {/* 사진: one per day */}
+        <button
+          type="button"
+          className={`${css.tool} ${photo ? css.on : ""}`}
+          onPointerDown={(ev) => ev.preventDefault()}
+          onClick={() => (photo ? setPhotoOpen(true) : photoInput.current?.click())}
+          disabled={photoBusy}
+          aria-label={photo ? "사진 보기" : "사진 넣기"}
+          title={photo ? "사진 보기" : "사진 넣기 (하루에 한 장)"}
+        >
+          {/* a camera */}
+          <svg className={css.toolIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+            <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" />
+            <circle cx="12" cy="12.5" r="3.4" />
+          </svg>
+          <span className={css.toolLabel}>{photoBusy ? "넣는 중…" : "사진"}</span>
+        </button>
+        <input
+          ref={photoInput}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            void pickPhoto(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
         {!selForeign && (
           <button
             type="button"
@@ -1187,6 +1277,29 @@ export default function DayView() {
       {notice && (
         <div className={css.notice} role="alert" data-ui>
           {notice}
+        </div>
+      )}
+      {photoOpen && photo && (
+        <div className={css.photoView} onClick={() => setPhotoOpen(false)} data-nogesture data-ui>
+          {/* eslint-disable-next-line @next/next/no-img-element -- the day's own photo, a data URL */}
+          <img src={photo} alt={`${dayTitle(date)} 사진`} onClick={(e) => e.stopPropagation()} />
+          <div className={css.photoActions} onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => {
+                setPhotoOpen(false);
+                photoInput.current?.click();
+              }}
+            >
+              바꾸기
+            </button>
+            <button type="button" className={css.photoRemove} onClick={removePhoto}>
+              지우기
+            </button>
+            <button type="button" onClick={() => setPhotoOpen(false)}>
+              닫기
+            </button>
+          </div>
         </div>
       )}
       <Tutorial page="day" overSheet={!!picker} />

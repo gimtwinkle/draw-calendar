@@ -7,6 +7,7 @@ import { useMyName } from "../lib/me";
 import { STEPS, applies, nextStep, skipTutorial, tutorialEvent, useTutorial, type Page } from "../lib/tutorial";
 import css from "./Tutorial.module.css";
 import Logo from "./Logo";
+import TextSizePicker from "./TextSizePicker";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -123,6 +124,8 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
             <strong>{step.title}</strong>
           </div>
           <p className={css.body}>{body}</p>
+          {/* first start: how big the calendar's writing is */}
+          {welcome && here && <TextSizePicker dark />}
           <div className={css.actions}>
             {step.button !== "완료" && (
               <button type="button" className={css.skip} onClick={skipTutorial}>
