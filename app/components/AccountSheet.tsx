@@ -11,6 +11,7 @@ import {
   useAccount,
 } from "../lib/account";
 import { authorColor, useMyName } from "../lib/me";
+import { tutorialEvent } from "../lib/tutorial";
 import NameSetup from "./NameSetup";
 import picker from "./StylePicker.module.css";
 import css from "./AccountSheet.module.css";
@@ -29,7 +30,15 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [askName, setAskName] = useState(false);
-  const makeLink = () => run(async () => setLink(await createInviteLink()));
+  const makeLink = () =>
+    run(async () => {
+      setLink(await createInviteLink());
+      tutorialEvent("invite-link");
+    });
+
+  useEffect(() => {
+    tutorialEvent("account-open");
+  }, []);
 
   useEffect(() => {
     if (!onClose) return;
@@ -69,7 +78,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
             계정을 연결하면 링크로 가족·친구를 초대해서 같은 스케줄을 함께 쓸 수 있어요. 이 기기에 쓴 내용은 처음
             연결할 때 그대로 옮겨져요.
           </p>
-          <div className={css.logins}>
+          <div className={css.logins} data-tut="login">
             {providers.includes("kakao") && (
               <button type="button" className={css.kakao} disabled={busy} onClick={() => run(() => signInWith("kakao", returnTo))}>
                 카카오로 계속하기
@@ -151,19 +160,23 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           <h3>링크로 초대하기</h3>
           <p className={picker.subtitle}>링크를 받은 사람이 로그인하면 이 스케줄을 같이 쓸 수 있어요. 링크는 14일 동안 쓸 수 있어요.</p>
           {link ? (
-            <div className={css.linkBox}>
+            <div className={css.linkBox} data-tut="invite-send">
               <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="초대 링크" />
               <button
                 type="button"
                 onClick={async () => {
                   await navigator.clipboard?.writeText(link);
                   setCopied(true);
+                  tutorialEvent("invite-sent");
                 }}
               >
                 {copied ? "복사됨" : "복사"}
               </button>
               {typeof navigator !== "undefined" && "share" in navigator && (
-                <button type="button" onClick={() => void navigator.share({ title: "손글씨 스케줄러 초대", url: link }).catch(() => {})}>
+                <button type="button" onClick={() => {
+                    tutorialEvent("invite-sent");
+                    void navigator.share({ title: "손글씨 스케줄러 초대", url: link }).catch(() => {});
+                  }}>
                   공유
                 </button>
               )}
@@ -173,6 +186,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
               type="button"
               className={picker.done}
               disabled={busy || !cal}
+              data-tut="invite"
               // Sharing starts here, so this is when a name is needed.
               onClick={() => (name ? makeLink() : setAskName(true))}
             >

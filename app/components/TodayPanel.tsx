@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { dayTitle } from "../lib/dates";
 import { styledRest } from "../lib/runs";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
 import type { DayDoc, Entry } from "../lib/types";
 import InkThumb from "./InkThumb";
+import { tutorialEvent } from "../lib/tutorial";
 import { textStyleClass } from "./textStyles";
 import picker from "./StylePicker.module.css";
 import css from "./TodayPanel.module.css";
@@ -32,22 +33,39 @@ function Line({ e }: { e: Entry }) {
  * Phones: today's schedule peeks out under the month.
  * Tapping it slides the whole day up as a bottom sheet.
  */
-export default function TodayPanel({ date, doc }: { date: string; doc: DayDoc | undefined }) {
-  const [open, setOpen] = useState(false);
+export default function TodayPanel({
+  date,
+  doc,
+  open,
+  onOpenChange: setOpen,
+}: {
+  date: string;
+  doc: DayDoc | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const entries = sortKeepingFixes(doc?.entries ?? []);
   const hasInk = !!doc && doc.strokes.length > 0;
   const empty = entries.length === 0 && !hasInk;
+
+  // The tutorial waits for the sheet to open, then to close.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) tutorialEvent("today-sheet");
+    else if (wasOpen.current) tutorialEvent("today-sheet-close");
+    wasOpen.current = open;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <>
-      <button type="button" className={css.peek} onClick={() => setOpen(true)} aria-label="오늘 일정 크게 보기">
+      <button type="button" className={css.peek} onClick={() => setOpen(true)} aria-label="오늘 일정 크게 보기" data-tut="today">
         <span className={css.grip} aria-hidden />
         <span className={css.head}>
           <b>오늘</b> {dayTitle(date)}

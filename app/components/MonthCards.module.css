@@ -1,0 +1,268 @@
+/* 연말 design theme: the days as cards on a snowy night. */
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  /* rows grow with each card (plain `auto` stayed at the minimum inside this scroll box) */
+  grid-auto-rows: max-content;
+  gap: 12px;
+  align-content: start;
+  padding: 4px 2px 16px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 118px;
+  padding: 12px 12px 10px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.6) inset,
+    0 6px 18px rgba(0, 0, 0, 0.22);
+  /* a thin holly-and-gold ribbon on top */
+  border-top: 4px solid var(--pine);
+  transition: transform 0.12s ease-out;
+}
+
+.card:nth-child(3n + 2) {
+  border-top-color: var(--accent);
+}
+
+.card:nth-child(3n) {
+  border-top-color: var(--gold);
+}
+
+.card:active {
+  transform: scale(0.98);
+}
+
+/* days gone by: a touch dimmer, still easy to read */
+.past {
+  background: #efe9dc;
+}
+
+.past .num {
+  opacity: 0.7;
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.num {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.dow {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.sun .num,
+.sun .dow {
+  color: var(--accent);
+}
+
+.sat .num,
+.sat .dow {
+  color: var(--blue);
+}
+
+.badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.today {
+  border-top-color: var(--gold);
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 22px rgba(212, 175, 55, 0.55),
+    0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.holiday,
+.ann {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.holiday {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ann {
+  background: #fbf3d6;
+  color: #8a6a00;
+}
+
+.lines {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.lines li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.time {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pine);
+  padding-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.struck {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+/* handwriting: a strip the thumbnail fills */
+.ink {
+  display: flex;
+  flex-direction: column;
+  height: 64px;
+  font-size: 12px;
+}
+
+.empty .top {
+  opacity: 0.85;
+}
+
+.ornament {
+  position: absolute;
+  right: 10px;
+  bottom: 6px;
+  font-size: 28px;
+  line-height: 1;
+  color: var(--gold);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+@media (max-width: 699px) {
+  .list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    flex: 5 1 0;
+  }
+  .card {
+    min-height: 96px;
+  }
+  .num {
+    font-size: 22px;
+  }
+  .lines {
+    font-size: 12px;
+  }
+}
+
+/* ---------- the page around the cards ---------- */
+
+/* a deep pine night with falling snow */
+.night {
+  position: relative;
+  isolation: isolate;
+}
+
+.night::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(212, 175, 55, 0.22), transparent 55%),
+    linear-gradient(180deg, #123f31 0%, #0b2c22 60%, #081f18 100%);
+}
+
+.night::after {
+  content: "";
+  position: fixed;
+  inset: -100px 0 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, rgba(255, 255, 255, 0.9), transparent),
+    radial-gradient(1.5px 1.5px at 90px 80px, rgba(255, 255, 255, 0.7), transparent),
+    radial-gradient(2.5px 2.5px at 150px 20px, rgba(255, 255, 255, 0.8), transparent),
+    radial-gradient(1.5px 1.5px at 60px 140px, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(2px 2px at 170px 120px, rgba(255, 255, 255, 0.75), transparent);
+  background-size: 200px 160px;
+  animation: snow 14s linear infinite;
+}
+
+@keyframes snow {
+  to {
+    transform: translateY(160px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .night::after {
+    animation: none;
+  }
+}
+
+/* header text reads light on the night */
+.night header h1,
+.night header h1 a {
+  color: #fff8e7;
+}
+
+.night header h1 a {
+  color: var(--gold);
+}
+
+.night header h1::after {
+  content: " ✦";
+  color: var(--gold);
+  font-size: 0.7em;
+}

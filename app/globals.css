@@ -44,3 +44,51 @@ button {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* ---------- themes (see app/lib/theme.ts) ---------- */
+
+html[data-theme="blossom"] {
+  --paper: #f9f1f2;
+  --line: #ead8da;
+  --line-soft: #f3e6e8;
+  --accent: #e8577e;
+  --accent-soft: #fde3ea;
+}
+
+html[data-theme="lavender"] {
+  --paper: #f3f1f9;
+  --line: #dcd8ea;
+  --line-soft: #e9e6f3;
+  --accent: #7c5cff;
+  --accent-soft: #ebe5ff;
+}
+
+html[data-theme="mint"] {
+  --paper: #eef6f2;
+  --line: #d3e4dc;
+  --line-soft: #e3efe9;
+  --accent: #1fa37a;
+  --accent-soft: #d7f3e7;
+}
+
+html[data-theme="sky"] {
+  --paper: #eef3f9;
+  --line: #d4dfeb;
+  --line-soft: #e4ebf4;
+  --accent: #2f7de1;
+  --accent-soft: #dde9fb;
+}
+
+/* 연말: cream paper, holly red, gold; the month page adds a snowy night behind the cards */
+html[data-theme="yearend"] {
+  --paper: #f5efe4;
+  --surface: #fffdf8;
+  --ink: #1d2721;
+  --line: #e5dac6;
+  --line-soft: #efe7d8;
+  --accent: #c8102e;
+  --accent-soft: #fbe1e5;
+  --highlight: #ffe08a;
+  --gold: #d4af37;
+  --pine: #0f3b2e;
+}

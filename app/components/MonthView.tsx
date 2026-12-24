@@ -23,6 +23,10 @@ import NameSetup from "./NameSetup";
 import Tutorial from "./Tutorial";
 import { startTutorial } from "../lib/tutorial";
 import { textStyleClass } from "./textStyles";
+import { useTheme } from "../lib/theme";
+import MonthCards from "./MonthCards";
+import ThemeSheet from "./ThemeSheet";
+import cardsCss from "./MonthCards.module.css";
 import css from "./MonthView.module.css";
 
 export default function MonthView() {
@@ -31,7 +35,10 @@ export default function MonthView() {
   const [y, mi] = parseMonth(params.get("m")) ?? [Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1];
   const cur = monthKey(y, mi);
   const days = monthGrid(y, mi);
-  const [loaded, setLoaded] = useState<{ month: string; docs: Record<string, DayDoc> } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    month: string;
+    docs: Record<string, DayDoc>;
+  } | null>(null);
   const docs = loaded?.month === cur ? loaded.docs : {};
   const [anns, setAnns] = useState<Anniversary[]>([]);
   const isPhone = useIsPhone();
@@ -43,6 +50,10 @@ export default function MonthView() {
   const [rev, setRev] = useState(0); // bumped when someone changes something
   const [accountOpen, setAccountOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [todayOpen, setTodayOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
+  // A design theme may lay the month out as cards instead of the grid.
+  const cards = useTheme().layout === "cards";
 
   // Sideways: the month before / after. Up and down: the same month a year later / earlier.
   // Pinching in: out to the year.
@@ -95,7 +106,7 @@ export default function MonthView() {
   }, [cur, source, rev]);
 
   return (
-    <main className={css.wrap}>
+    <main className={`${css.wrap} ${cards ? cardsCss.night : ""}`}>
       <header className={css.header}>
         <Link className={`${css.nav} ${css.wideOnly}`} href={`/?m=${monthKey(y, mi - 1)}`} aria-label="이전 달">
           ‹
@@ -114,24 +125,38 @@ export default function MonthView() {
             오늘
           </Link>
         )}
-        <label className={`${css.switch} ${css.wideOnly}`} title="음력 날짜 표시">
-          <span>음력</span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={showLunar}
-            onChange={(e) => setSetting("showLunar", e.target.checked)}
-          />
-          <span className={css.track} aria-hidden />
-        </label>
+        {!cards && (
+          <label className={`${css.switch} ${css.wideOnly}`} title="음력 날짜 표시">
+            <span>음력</span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={showLunar}
+              onChange={(e) => setSetting("showLunar", e.target.checked)}
+            />
+            <span className={css.track} aria-hidden />
+          </label>
+        )}
         <button
           type="button"
           className={`${css.account} ${acct.status === "ready" ? css.accountOn : ""}`}
           onClick={() => setAccountOpen(true)}
+          data-tut="share"
           aria-label="계정과 공유"
           title="계정과 공유"
         >
-          {acct.status === "ready" ? `👥 ${acct.calendars.find((c) => c.id === acct.calendarId)?.members.length ?? 1}` : "공유"}
+          {acct.status === "ready"
+            ? `👥 ${acct.calendars.find((c) => c.id === acct.calendarId)?.members.length ?? 1}`
+            : "공유"}
+        </button>
+        <button
+          type="button"
+          className={`${css.help} ${css.wideOnly}`}
+          onClick={() => setThemeOpen(true)}
+          aria-label="테마"
+          title="테마"
+        >
+          🎨
         </button>
         <button
           type="button"
@@ -155,16 +180,28 @@ export default function MonthView() {
         {menuOpen && (
           <div className={css.menuCatch} onClick={() => setMenuOpen(false)} data-nogesture>
             <div className={css.menu} onClick={(e) => e.stopPropagation()}>
-              <label className={css.switch}>
-                <span>음력 날짜</span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={showLunar}
-                  onChange={(e) => setSetting("showLunar", e.target.checked)}
-                />
-                <span className={css.track} aria-hidden />
-              </label>
+              {!cards && (
+                <label className={css.switch}>
+                  <span>음력 날짜</span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={showLunar}
+                    onChange={(e) => setSetting("showLunar", e.target.checked)}
+                  />
+                  <span className={css.track} aria-hidden />
+                </label>
+              )}
+              <button
+                type="button"
+                className={css.menuItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setThemeOpen(true);
+                }}
+              >
+                테마
+              </button>
               <button
                 type="button"
                 className={css.menuItem}
@@ -180,92 +217,106 @@ export default function MonthView() {
         )}
       </header>
 
-      <div className={css.weekdays}>
-        {WEEKDAYS.map((w, i) => (
-          <div key={w} className={i === 0 ? css.sun : i === 6 ? css.sat : ""}>
-            {w}
+      {cards ? (
+        <MonthCards month={cur} days={days} docs={docs} anns={anns} today={today} />
+      ) : (
+        <>
+          <div className={css.weekdays}>
+            {WEEKDAYS.map((w, i) => (
+              <div key={w} className={i === 0 ? css.sun : i === 6 ? css.sat : ""}>
+                {w}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
 
-      <div className={css.grid}>
-        {days.map((d, i) => {
-          const doc = docs[d];
-          const outside = d.slice(0, 7) !== cur;
-          const dow = i % 7;
-          return (
-            <Link
-              key={d}
-              href={`/day/${d}`}
-              data-today={d === today ? "" : undefined}
-              className={[
-                css.cell,
-                outside && css.outside,
-                d === today && css.isToday,
-                (dow === 0 || holidayName(d)) && css.sun,
-                dow === 6 && !holidayName(d) && css.sat,
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            >
-              <span className={css.numRow}>
-                <span className={css.num}>{Number(d.slice(8))}</span>
-                {showLunar && (
-                  <span className={css.lunar} title="음력">
-                    {lunarLabel(d)}
+          <div className={css.grid}>
+            {days.map((d, i) => {
+              const doc = docs[d];
+              const outside = d.slice(0, 7) !== cur;
+              const dow = i % 7;
+              return (
+                <Link
+                  key={d}
+                  href={`/day/${d}`}
+                  data-today={d === today ? "" : undefined}
+                  className={[
+                    css.cell,
+                    outside && css.outside,
+                    d === today && css.isToday,
+                    (dow === 0 || holidayName(d)) && css.sun,
+                    dow === 6 && !holidayName(d) && css.sat,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  <span className={css.numRow}>
+                    <span className={css.num}>{Number(d.slice(8))}</span>
+                    {showLunar && (
+                      <span className={css.lunar} title="음력">
+                        {lunarLabel(d)}
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
-              {holidayName(d) && <span className={css.holiday}>{holidayName(d)}</span>}
-              {anniversariesOn(anns, d).map((a, i) => (
-                <span key={a.id} className={css.ann}>
-                  {i === 0 && (
-                    <span className={css.annBg} aria-hidden>
-                      {annEmoji(a.kind)}
+                  {holidayName(d) && <span className={css.holiday}>{holidayName(d)}</span>}
+                  {anniversariesOn(anns, d).map((a, i) => (
+                    <span key={a.id} className={css.ann}>
+                      {i === 0 && (
+                        <span className={css.annBg} aria-hidden>
+                          {annEmoji(a.kind)}
+                        </span>
+                      )}
+                      {a.title}
                     </span>
-                  )}
-                  {a.title}
-                </span>
-              ))}
-              <ul className={css.keywords}>
-                {sortKeepingFixes(doc?.entries ?? []).map((e) => {
-                  const t = parseTime(e.text);
-                  const k = styledKeyword(e);
-                  return (
-                    <li key={e.id} className={e.struck ? css.struck : undefined}>
-                      {/* wide screens: time + a two-word keyword */}
-                      <span className={css.wideOnly}>
-                        {k.sticker}
-                        {t && <span className={css.time}>{formatMinutes(t.minutes)}</span>}
-                        {k.words.map((w, i) => (
-                          <span key={i}>
-                            {i > 0 && " "}
-                            <span className={textStyleClass(w.styles)}>{w.text}</span>
+                  ))}
+                  <ul className={css.keywords}>
+                    {sortKeepingFixes(doc?.entries ?? []).map((e) => {
+                      const t = parseTime(e.text);
+                      const k = styledKeyword(e);
+                      return (
+                        <li key={e.id} className={e.struck ? css.struck : undefined}>
+                          {/* wide screens: time + a two-word keyword */}
+                          <span className={css.wideOnly}>
+                            {k.sticker}
+                            {t && <span className={css.time}>{formatMinutes(t.minutes)}</span>}
+                            {k.words.map((w, i) => (
+                              <span key={i}>
+                                {i > 0 && " "}
+                                <span className={textStyleClass(w.styles)}>{w.text}</span>
+                              </span>
+                            ))}
                           </span>
-                        ))}
-                      </span>
-                      {/* phones: the line without its time, as much as fits */}
-                      <span className={css.phoneOnly}>
-                        {styledRest(e).map((r, i) => (
-                          <span key={i} className={textStyleClass(r.styles)}>
-                            {r.styles.includes("sticker") && r.sticker}
-                            {r.text}
+                          {/* phones: the line without its time, as much as fits */}
+                          <span className={css.phoneOnly}>
+                            {styledRest(e).map((r, i) => (
+                              <span key={i} className={textStyleClass(r.styles)}>
+                                {r.styles.includes("sticker") && r.sticker}
+                                {r.text}
+                              </span>
+                            ))}
                           </span>
-                        ))}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-              {doc && doc.strokes.length > 0 && <InkThumb strokes={doc.strokes} />}
-            </Link>
-          );
-        })}
-      </div>
-      {isPhone && <TodayPanel date={today} doc={todayDoc?.day === today ? todayDoc.doc : undefined} />}
-      <Tutorial page="month" />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {doc && doc.strokes.length > 0 && <InkThumb strokes={doc.strokes} />}
+                </Link>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {isPhone && (
+        <TodayPanel
+          date={today}
+          doc={todayDoc?.day === today ? todayDoc.doc : undefined}
+          open={todayOpen}
+          onOpenChange={setTodayOpen}
+        />
+      )}
+      <Tutorial page="month" overSheet={accountOpen || todayOpen || themeOpen} />
       <NameSetup />
       {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
+      {themeOpen && <ThemeSheet onClose={() => setThemeOpen(false)} />}
     </main>
   );
 }
