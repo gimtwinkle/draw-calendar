@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { THEMES, ownsTheme, setTheme, useTheme, type Theme } from "../lib/theme";
+import { LAYOUTS, THEMES, ownsTheme, setLayout, setTheme, useLayout, useTheme, type Theme } from "../lib/theme";
 import picker from "./StylePicker.module.css";
 import css from "./ThemeSheet.module.css";
 
@@ -9,9 +9,10 @@ function Lock({ t }: { t: Theme }) {
   return <span className={css.lock}>🔒 {t.price.toLocaleString("ko-KR")}원</span>;
 }
 
-/** Pick a color theme or a design theme. Paid ones show their price (a store comes later). */
+/** Pick the month layout, a color theme or a design theme. Paid themes show their price (a store comes later). */
 export default function ThemeSheet({ onClose }: { onClose: () => void }) {
   const cur = useTheme();
+  const layout = useLayout();
   const colors = THEMES.filter((t) => t.kind === "color");
   const designs = THEMES.filter((t) => t.kind === "design");
 
@@ -33,6 +34,28 @@ export default function ThemeSheet({ onClose }: { onClose: () => void }) {
         <div className={picker.grip} />
         <div className={picker.head}>
           <strong>테마</strong>
+        </div>
+
+        <h3 className={css.label}>레이아웃</h3>
+        <div className={css.layouts}>
+          {LAYOUTS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              className={`${css.layout} ${layout === l.id ? css.on : ""}`}
+              onClick={() => setLayout(l.id)}
+              aria-pressed={layout === l.id}
+            >
+              {/* a tiny drawing of the layout */}
+              <span className={`${css.mini} ${l.id === "grid" ? css.miniGrid : css.miniList}`} aria-hidden>
+                {Array.from({ length: l.id === "grid" ? 21 : 6 }, (_, i) => (
+                  <span key={i} />
+                ))}
+              </span>
+              <b>{l.name}</b>
+              <small>{l.desc}</small>
+            </button>
+          ))}
         </div>
 
         <h3 className={css.label}>컬러</h3>

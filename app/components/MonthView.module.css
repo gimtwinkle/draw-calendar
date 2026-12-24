@@ -345,6 +345,15 @@
   margin-left: 10px;
 }
 
+/* pushes the buttons right when the 음력 switch is hidden (2열 목록) */
+.spacer {
+  margin-left: auto;
+}
+
+.today + .spacer {
+  display: none;
+}
+
 /* holiday name and anniversary stickers at the top of a cell */
 .holiday,
 .ann {
@@ -472,6 +481,11 @@
   .keywords li {
     text-overflow: clip;
   }
+}
+
+/* 연말 theme on the calendar grid: weekday names read light on the night */
+:global(html[data-theme="yearend"]) .weekdays {
+  color: rgba(255, 248, 231, 0.75);
 }
 
 /* the ⋯ menu on phones */

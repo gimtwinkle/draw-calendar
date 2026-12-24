@@ -1,6 +1,7 @@
 /**
  * Themes. A color theme only swaps the palette (the CSS variables in globals.css,
- * under html[data-theme=…]). A design theme also brings its own month layout.
+ * under html[data-theme=…]). A design theme also dresses up the month page and
+ * suggests a layout (the layout itself is a separate choice, see theme.ts).
  * Some come free; later ones will be bought (`price` in won, 0 = free).
  */
 export interface Theme {
@@ -10,8 +11,10 @@ export interface Theme {
   price: number;
   /** page color (also the browser bar), accent, and a third color for the preview */
   swatch: [string, string, string?];
-  /** how the month is laid out; the usual grid when left out */
-  layout?: "cards";
+  /** the layout switched to when this theme is picked */
+  layout?: Layout;
+  /** the snowy-night backdrop and ornaments on the month page */
+  festive?: boolean;
   desc?: string;
 }
 
@@ -57,12 +60,20 @@ export const THEMES: Theme[] = [
     kind: "design",
     price: 0,
     swatch: ["#0f3b2e", "#c8102e", "#d4af37"],
-    layout: "cards",
+    layout: "list2",
+    festive: true,
     desc: "눈 내리는 밤, 하루하루가 카드로 놓여요",
   },
 ];
 
 export const DEFAULT_THEME = "paper";
+
+/** How the month page is laid out: the usual calendar grid, or day cards two to a row. */
+export type Layout = "grid" | "list2";
+export const LAYOUTS: { id: Layout; name: string; desc: string }[] = [
+  { id: "grid", name: "달력", desc: "한 달을 한눈에" },
+  { id: "list2", name: "2열 목록", desc: "날짜 카드가 두 줄로 쭉" },
+];
 export const THEME_KEY = "draw-calendar:theme";
 /** Themes bought on this device. Purchases will live on the account once there's a store. */
 export const THEMES_OWNED = "draw-calendar:themes-owned";
@@ -87,4 +98,3 @@ export function ownsTheme(t: Theme): boolean {
 export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem(${JSON.stringify(THEME_KEY)});var c=${JSON.stringify(
   Object.fromEntries(THEMES.map((t) => [t.id, t.swatch[0]])),
 )};if(t&&c[t]){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})()`;
-

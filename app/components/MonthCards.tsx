@@ -16,8 +16,9 @@ import css from "./MonthCards.module.css";
 const ORNAMENTS = ["❄", "✦", "🎄", "❅", "🕯️", "✧", "🎁", "❆"];
 
 /**
- * The month as a row of cards, one per day (the 연말 design theme).
+ * The month as day cards, two to a row (the "2열 목록" layout).
  * Unlike the grid, only this month's days, and each card grows with what's written.
+ * `festive`: the 연말 theme's ribbons and ornaments.
  */
 export default function MonthCards({
   month,
@@ -25,12 +26,14 @@ export default function MonthCards({
   docs,
   anns,
   today,
+  festive = false,
 }: {
   month: string;
   days: string[];
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
   today: string;
+  festive?: boolean;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const inMonth = days.filter((d) => d.slice(0, 7) === month);
@@ -43,7 +46,7 @@ export default function MonthCards({
   }, [month]);
 
   return (
-    <div className={css.list} ref={list}>
+    <div className={`${css.list} ${festive ? css.festive : ""}`} ref={list}>
       {inMonth.map((d) => {
         const doc = docs[d];
         const dow = new Date(`${d}T00:00:00`).getDay();
@@ -108,7 +111,7 @@ export default function MonthCards({
                 <InkThumb strokes={doc!.strokes} />
               </span>
             )}
-            {empty && (
+            {empty && festive && (
               <span className={css.ornament} aria-hidden>
                 {ORNAMENTS[dayNum % ORNAMENTS.length]}
               </span>
