@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addDays, dayTitle, fromKey } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
-import { getPhone, useIsPad, useIsTouch } from "../lib/device";
+import { getPad, getPhone, useIsPad, useIsTouch } from "../lib/device";
 import { myId, myName, useMyName } from "../lib/me";
 import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
@@ -126,6 +126,22 @@ function replaceContent(editor: Editor, entries: Entry[], me: string) {
     .run();
 }
 
+/**
+ * On tablets the text is only editable while it's being typed in. iPadOS Scribble takes pencil strokes
+ * for itself anywhere near an editable field, before the page sees them, so otherwise nothing gets drawn.
+ */
+function focusView(editor: Editor) {
+  if (!editor.isEditable) editor.setEditable(true, false);
+  editor.view.focus();
+}
+
+/** The pencil is here to draw: put the typing (and the keyboard) away. */
+function stopTyping(editor: Editor | null) {
+  if (!editor?.isEditable || !getPad()) return;
+  editor.view.dom.blur();
+  editor.setEditable(false, false);
+}
+
 /** Focus right now (Tiptap's focus() waits a frame, and keys typed meanwhile are lost). */
 function focusNow(editor: Editor, at: number | "end" | { from: number; to: number }) {
   const size = editor.state.doc.content.size;
@@ -136,7 +152,7 @@ function focusNow(editor: Editor, at: number | "end" | { from: number; to: numbe
         ? TextSelection.create(editor.state.doc, Math.min(at, size))
         : TextSelection.create(editor.state.doc, Math.min(at.from, size), Math.min(at.to, size));
   editor.view.dispatch(editor.state.tr.setSelection(sel));
-  editor.view.focus();
+  focusView(editor);
 }
 
 function findLine(editor: Editor, id: string): { pos: number; node: PMNode } | null {
@@ -415,7 +431,18 @@ export default function DayView() {
     onSelectionUpdate: () => {
       if (dirtyRef.current) scheduleFollow("text");
     },
+    // Done typing: see focusView. A moment later, so the last typed letters are read first;
+    // still the active element (another app in front) means the typing goes on.
+    onBlur: ({ editor: ed }) => {
+      if (!getPad()) return;
+      window.setTimeout(() => {
+        if (!ed.isDestroyed && document.activeElement !== ed.view.dom) ed.setEditable(false, false);
+      });
+    },
   });
+  useEffect(() => {
+    if (editor && canDraw && document.activeElement !== editor.view.dom) editor.setEditable(false, false);
+  }, [editor, canDraw]);
 
   const placeFollow = useCallback(() => {
     const page = pageRef.current;
@@ -533,7 +560,9 @@ export default function DayView() {
       setDirty(false);
       setUndoCount(0);
       // Desktop: caret on the page right away, unless the user already clicked somewhere.
+      // (Not on a tablet with a trackpad: the pencil comes first there, and typing focuses anyway.)
       if (
+        !getPad() &&
         window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
         (!document.activeElement || document.activeElement === document.body)
       ) {
@@ -600,7 +629,7 @@ export default function DayView() {
         );
         tr.setSelection(TextSelection.create(tr.doc, fix.after + 1));
         editor.view.dispatch(tr);
-        editor.view.focus();
+        focusView(editor);
       }
       say("취소선 그은 줄 바로 아래에 정정 내용을 먼저 써 주세요.");
       return;
@@ -696,6 +725,8 @@ export default function DayView() {
     lastTap.current = { t: now, x: e.clientX, y: e.clientY, sel: downSel.current };
     // Tapping the blank page below the text keeps writing at the end.
     if (!(e.target as HTMLElement).closest(".ProseMirror")) focusNow(editor, "end");
+    // Not editable until now (tablets), so the browser didn't put the caret there itself.
+    else if (!editor.isEditable) focusNow(editor, editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? "end");
   };
 
   const closePicker = () => {
@@ -761,7 +792,7 @@ export default function DayView() {
     tr.setSelection(TextSelection.create(tr.doc, at + 1));
     editor.view.dispatch(tr);
     setPicker(null);
-    editor.view.focus();
+    focusView(editor);
   };
 
   // ---------- handwriting ----------
@@ -820,8 +851,13 @@ export default function DayView() {
     downAt.current = { x: e.clientX, y: e.clientY };
     if (editor) downSel.current = { from: editor.state.selection.from, to: editor.state.selection.to };
     const isPen = e.pointerType === "pen";
-    if (!canDraw || (!isPen && !fingerDraw)) return;
+    if (!canDraw || (!isPen && !fingerDraw)) {
+      // a mouse or trackpad selects by dragging, so the text has to be editable from the start
+      if (e.pointerType === "mouse" && editor && !editor.isEditable) editor.setEditable(true, false);
+      return;
+    }
     if (e.button !== 0 && e.button !== -1) return;
+    stopTyping(editor);
     // Drawing: keep the editor from moving the caret or selecting text.
     e.preventDefault();
     e.stopPropagation();
@@ -847,6 +883,8 @@ export default function DayView() {
 
   const onPointerMove = (e: React.PointerEvent) => {
     const cur = drawing.current;
+    // a pencil hovering over the page (newer iPads) is about to draw
+    if (!cur && e.pointerType === "pen") stopTyping(editor);
     if (!cur || cur.id !== e.pointerId) return;
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
     for (const ev of events.length ? events : [e.nativeEvent]) {
