@@ -1,0 +1,55 @@
+// Cloudflare deployment: one Worker serves the app (Next.js via OpenNext) and /api.
+// `npm run deploy` builds and uploads it. Development uses wrangler.dev.jsonc.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "draw-calendar",
+	"main": "worker.ts",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": [
+		"nodejs_compat",
+		"global_fetch_strictly_public"
+	],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"services": [
+		// OpenNext calls the Worker itself for some caching work.
+		{
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "draw-calendar"
+		}
+	],
+	"d1_databases": [
+		// Created on the first deploy (the id is filled in then).
+		{
+			"binding": "DB",
+			"database_name": "draw-calendar",
+			"migrations_dir": "migrations",
+			"database_id": "0d4638e9-7ed3-4574-9bdb-1eb6574568d8"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "ROOMS",
+				"class_name": "CalendarRoom"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"CalendarRoom"
+			]
+		}
+	],
+	"vars": {
+		// Addresses people sign in from. Add your own domain here if you connect one.
+		"AUTH_HOSTS": "*.workers.dev,localhost:8787"
+	},
+	"observability": {
+		"enabled": true
+	}
+}

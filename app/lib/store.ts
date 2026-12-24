@@ -61,6 +61,6 @@ export async function loadAnniversaries(): Promise<Anniversary[]> {
 
 export async function saveAnniversaries(list: Anniversary[]): Promise<void> {
   const cal = activeCalendar();
-  if (cal) return saveRemoteAnniversaries(cal.id, list, myId());
+  if (cal) return saveRemoteAnniversaries(cal.id, list);
   await set(ANN_KEY, list, db());
 }

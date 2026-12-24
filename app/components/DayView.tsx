@@ -364,7 +364,7 @@ export default function DayView() {
     if (!editor || source === "loading" || source === "local") return;
     return watchCalendar(source, (c: RemoteChange) => {
       if (c.kind === "anniversary") return void loadAnniversaries().then(setAnns);
-      if (c.kind === "members") return;
+      if (c.kind === "members" || c.kind === "reconnected") return;
       if (c.day !== dateRef.current || loadedRef.current !== dateRef.current) return;
       if (c.kind === "stroke") {
         const has = strokesRef.current.some((x) => x.id === c.stroke.id);

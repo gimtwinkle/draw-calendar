@@ -1,0 +1,17 @@
+# Copy to .dev.vars (development) — never commit the real file.
+# For the deployed Worker, set the same names with `npx wrangler secret put NAME`.
+
+# Any long random string (signs login sessions).
+BETTER_AUTH_SECRET=
+
+# Kakao login (developers.kakao.com): REST API key and Client Secret. Leave empty to hide the button.
+KAKAO_CLIENT_ID=
+KAKAO_CLIENT_SECRET=
+
+# Google login (Google Cloud Console → OAuth client, web). Leave empty to hide the button.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# Email login links via resend.com. Empty: the link is printed in the `npm run dev` terminal instead.
+RESEND_API_KEY=
+EMAIL_FROM=

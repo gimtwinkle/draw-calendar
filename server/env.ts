@@ -1,0 +1,25 @@
+import type { CalendarRoom } from "./room";
+
+/** What the Worker gets from wrangler.jsonc (bindings, vars) and from secrets. */
+export interface Env {
+  DB: D1Database;
+  ROOMS: DurableObjectNamespace<CalendarRoom>;
+
+  /** Hosts allowed to sign in, comma separated (e.g. "localhost:3000,192.168.0.75:3000,*.workers.dev"). */
+  AUTH_HOSTS: string;
+  /** Long random string that signs sessions. Secret. */
+  BETTER_AUTH_SECRET: string;
+
+  KAKAO_CLIENT_ID?: string;
+  KAKAO_CLIENT_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+
+  /** Sends the email login links (resend.com). Without it the link is only printed in the server log. */
+  RESEND_API_KEY?: string;
+  /** Sender address for login emails, e.g. "손글씨 스케줄러 <login@example.com>". */
+  EMAIL_FROM?: string;
+
+  /** Development only: where `next dev` runs, so this Worker can sit in front of it. */
+  NEXT_DEV_URL?: string;
+}

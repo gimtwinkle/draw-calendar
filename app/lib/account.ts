@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { sb, supabaseConfigured } from "./supabase";
+import { api, pathOf } from "./api";
 
 /**
  * Who's signed in and which shared schedule is open.
- * Signed out (or no server set up), everything stays on this device as before.
+ * Signed out (or no server running), everything stays on this device as before.
  */
 export interface Member {
   userId: string;
@@ -24,7 +24,16 @@ export interface AccountState {
   email?: string;
   calendars: SharedCalendar[];
   calendarId?: string;
+  /** Sign-in methods the server has set up. */
+  providers?: string[];
   error?: string;
+}
+
+interface MeResponse {
+  user: { id: string; email: string | null } | null;
+  name?: string | null;
+  calendars?: SharedCalendar[];
+  providers?: string[];
 }
 
 const LOCAL_ME = "draw-calendar:local-me";
@@ -32,13 +41,12 @@ const ME = "draw-calendar:me";
 const NAME = "draw-calendar:name";
 const ACTIVE = "draw-calendar:calendar";
 
-let state: AccountState = { status: supabaseConfigured ? "loading" : "off", calendars: [] };
+let state: AccountState = { status: "loading", calendars: [] };
 const SERVER: AccountState = { status: "off", calendars: [] };
 const listeners = new Set<() => void>();
 let started = false;
 let pendingName: string | null = null;
 let chain: Promise<void> = Promise.resolve();
-let loadedFor: string | null | undefined = undefined;
 
 function set(next: Partial<AccountState>) {
   state = { ...state, ...next };
@@ -81,64 +89,81 @@ export function memberColor(userId: string): number | null {
 function start() {
   if (started || typeof window === "undefined") return;
   started = true;
-  const client = sb();
-  if (!client) return;
-  client.auth.onAuthStateChange((event, session) => {
-    if (event === "TOKEN_REFRESHED") return;
-    const user = session?.user ?? null;
-    // Startup reports the same sign-in more than once: handle them one at a time and
-    // skip repeats, or the first sign-in would make two schedules.
-    // (Runs outside the auth callback, as Supabase advises.)
-    window.setTimeout(() => {
-      chain = chain.then(() => {
-        if ((user?.id ?? null) === loadedFor && state.status !== "loading") return;
-        loadedFor = user?.id ?? null;
-        return load(user);
-      });
-    }, 0);
-  });
+  // Coming back from a login link or Kakao/Google lands here with a fresh page,
+  // so asking the server once is enough.
+  void refreshAccount();
 }
 
-async function load(user: { id: string; email?: string } | null) {
-  const client = sb()!;
+/** Ask the server again who's signed in (one at a time). */
+export function refreshAccount(): Promise<void> {
+  chain = chain.then(load, load);
+  return chain;
+}
+
+async function fetchMe(): Promise<MeResponse | null> {
+  try {
+    return await api<MeResponse>("/me");
+  } catch {
+    return null;
+  }
+}
+
+async function load() {
+  const me = await fetchMe();
+  if (!me) {
+    // No server (e.g. only `next dev` running): stay on this device.
+    if (state.status === "loading") set({ status: "off" });
+    return;
+  }
+  const user = me.user;
   if (!user) {
     // Back to this device's own identity.
     const local = localStorage.getItem(LOCAL_ME);
     if (local) localStorage.setItem(ME, local);
-    set({ status: "signedOut", userId: undefined, email: undefined, calendars: [], calendarId: undefined });
+    set({
+      status: "signedOut",
+      userId: undefined,
+      email: undefined,
+      calendars: [],
+      calendarId: undefined,
+      providers: me.providers,
+    });
     return;
   }
   // Remember this device's identity once, then write as the account.
   const cur = localStorage.getItem(ME);
   if (cur && cur !== user.id && !localStorage.getItem(LOCAL_ME)) localStorage.setItem(LOCAL_ME, cur);
   localStorage.setItem(ME, user.id);
+  const email = user.email ?? undefined;
 
   try {
     // Name: the account's, or the one chosen on this device.
-    const { data: profile } = await client.from("profiles").select("name").eq("id", user.id).maybeSingle();
     // the name may have been chosen under this device's id or already under the account's
     const localName =
       pendingName ??
       localStorage.getItem(`${NAME}:${user.id}`) ??
       localStorage.getItem(`${NAME}:${localStorage.getItem(LOCAL_ME)}`);
     pendingName = null;
-    if (profile?.name) localStorage.setItem(`${NAME}:${user.id}`, profile.name);
+    if (me.name) localStorage.setItem(`${NAME}:${user.id}`, me.name);
     else if (localName) {
-      await client.from("profiles").upsert({ id: user.id, name: localName });
+      await api("/profile", { method: "PUT", body: { name: localName } });
       localStorage.setItem(`${NAME}:${user.id}`, localName);
     }
 
-    let calendars = await loadCalendars(user.id);
+    let calendars = me.calendars ?? [];
     let first = false;
     if (calendars.length === 0) {
-      const { error } = await client.rpc("create_calendar", { cal_name: "우리 스케줄" });
-      if (error) throw error;
-      calendars = await loadCalendars(user.id);
-      first = true;
+      // Only makes one if this account still has none (another device may have just made it).
+      const made = await api<{ id: string | null }>("/calendars", { body: { name: "우리 스케줄", ifNone: true } });
+      first = !!made.id;
+      calendars = (await api<MeResponse>("/me")).calendars ?? [];
+    } else if (localName && !me.name) {
+      calendars = (await api<MeResponse>("/me")).calendars ?? calendars; // shows the name just saved
     }
+    if (calendars.length === 0) throw new Error("스케줄을 만들지 못했어요");
     const saved = localStorage.getItem(ACTIVE);
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
-    set({ status: "ready", userId: user.id, email: user.email, calendars, calendarId, error: undefined });
+    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, error: undefined });
     // A name chosen while all this was loading: save it now.
     if (pendingName) {
       const n = pendingName;
@@ -151,38 +176,8 @@ async function load(user: { id: string; email?: string } | null) {
       set({}); // pages reload their data
     }
   } catch (e) {
-    set({ status: "ready", userId: user.id, email: user.email, error: errText(e) });
+    set({ status: "ready", userId: user.id, email, error: errText(e) });
   }
-}
-
-async function loadCalendars(userId: string): Promise<SharedCalendar[]> {
-  const client = sb()!;
-  const { data: mine, error } = await client.from("members").select("calendar_id").eq("user_id", userId);
-  if (error) throw error;
-  const ids = (mine ?? []).map((m) => m.calendar_id as string);
-  if (ids.length === 0) return [];
-  const [{ data: cals }, { data: members }] = await Promise.all([
-    client.from("calendars").select("id, name, owner").in("id", ids),
-    client.from("members").select("calendar_id, user_id, color").in("calendar_id", ids),
-  ]);
-  const userIds = [...new Set((members ?? []).map((m) => m.user_id as string))];
-  const { data: profiles } = await client.from("profiles").select("id, name").in("id", userIds);
-  const nameOf = new Map((profiles ?? []).map((p) => [p.id as string, p.name as string]));
-  return (cals ?? []).map((c) => ({
-    id: c.id,
-    name: c.name,
-    owner: c.owner,
-    members: (members ?? [])
-      .filter((m) => m.calendar_id === c.id)
-      .map((m) => ({ userId: m.user_id, color: m.color, name: nameOf.get(m.user_id) ?? "?" })),
-  }));
-}
-
-export async function refreshAccount() {
-  const client = sb();
-  if (!client) return;
-  const { data } = await client.auth.getUser();
-  await load(data.user ?? null);
 }
 
 export function switchCalendar(id: string) {
@@ -193,17 +188,19 @@ export function switchCalendar(id: string) {
 // ---------- signing in ----------
 
 export async function signInWith(provider: "kakao" | "google", returnTo = window.location.href) {
-  const { error } = await sb()!.auth.signInWithOAuth({ provider, options: { redirectTo: returnTo } });
-  if (error) throw error;
+  const { url } = await api<{ url: string }>("/auth/sign-in/social", {
+    body: { provider, callbackURL: pathOf(returnTo) },
+  });
+  window.location.href = url;
 }
 
 export async function sendLoginLink(email: string, returnTo = window.location.href) {
-  const { error } = await sb()!.auth.signInWithOtp({ email, options: { emailRedirectTo: returnTo } });
-  if (error) throw error;
+  await api("/auth/sign-in/magic-link", { body: { email, callbackURL: pathOf(returnTo) } });
 }
 
 export async function signOut() {
-  await sb()?.auth.signOut();
+  await api("/auth/sign-out", { body: {} });
+  await refreshAccount();
 }
 
 /** Keep the account's name in step with the one chosen in the app. */
@@ -214,7 +211,7 @@ export async function saveProfileName(name: string) {
     return;
   }
   if (s.status !== "ready" || !s.userId) return;
-  await sb()!.from("profiles").upsert({ id: s.userId, name });
+  await api("/profile", { method: "PUT", body: { name } });
   await refreshAccount();
 }
 
@@ -224,21 +221,15 @@ export async function createInviteLink(): Promise<string> {
   const s = account();
   const cal = activeCalendar();
   if (!cal || !s.userId) throw new Error("로그인이 필요해요");
-  const { data, error } = await sb()!
-    .from("invites")
-    .insert({ calendar_id: cal.id, created_by: s.userId })
-    .select("token")
-    .single();
-  if (error) throw error;
-  return `${window.location.origin}/invite/${data.token}`;
+  const { token } = await api<{ token: string }>(`/calendars/${cal.id}/invites`, { body: {} });
+  return `${window.location.origin}/invite/${token}`;
 }
 
 export async function acceptInvite(token: string): Promise<string> {
-  const { data, error } = await sb()!.rpc("accept_invite", { invite_token: token });
-  if (error) throw error;
-  localStorage.setItem(ACTIVE, data as string);
+  const { calendarId } = await api<{ calendarId: string }>(`/invites/${encodeURIComponent(token)}/accept`, { body: {} });
+  localStorage.setItem(ACTIVE, calendarId);
   await refreshAccount();
-  return data as string;
+  return calendarId;
 }
 
 export function errText(e: unknown): string {

@@ -3,13 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "concurrently -k -n next,server -c blue,green \"next dev -p 3001 -H 127.0.0.1\" \"wrangler dev -c wrangler.dev.jsonc\"",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check:server": "tsc -p server/tsconfig.json",
+    "db:migrate:local": "wrangler d1 migrations apply draw-calendar --local -c wrangler.dev.jsonc",
+    "db:migrate": "wrangler d1 migrations apply draw-calendar --remote",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.121.0",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-document": "^3.35.3",
     "@tiptap/extension-paragraph": "^3.35.3",
@@ -17,6 +21,8 @@
     "@tiptap/extensions": "^3.35.3",
     "@tiptap/pm": "^3.35.3",
     "@tiptap/react": "^3.35.3",
+    "better-auth": "^1.7.32",
+    "hono": "^5.0.5",
     "idb-keyval": "^6.3.0",
     "korean-lunar-calendar": "^0.4.0",
     "next": "16.5.3",
@@ -25,11 +31,15 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@opennextjs/cloudflare": "^1.21.2",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "concurrently": "^10.1.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.177.0"
   }
 }

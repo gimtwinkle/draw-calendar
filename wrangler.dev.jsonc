@@ -1,0 +1,20 @@
+// Development: `npm run dev` runs this Worker on :3000 in front of `next dev` (:3001),
+// with a local D1 database and local Durable Objects (stored in .wrangler/).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "draw-calendar-dev",
+  "main": "server/dev.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [{ "binding": "DB", "database_name": "draw-calendar", "migrations_dir": "migrations" }],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "CalendarRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CalendarRoom"] }],
+  "vars": {
+    // localhost and this computer's Wi-Fi address (for the iPad and phone).
+    "AUTH_HOSTS": "localhost:3000,127.0.0.1:3000,192.168.*.*:3000",
+    "NEXT_DEV_URL": "http://127.0.0.1:3001"
+  },
+  "dev": { "ip": "0.0.0.0", "port": 3000 }
+}

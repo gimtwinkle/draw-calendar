@@ -1,0 +1,72 @@
+import { betterAuth } from "better-auth";
+import { magicLink } from "better-auth/plugins";
+import type { Env } from "./env";
+
+/**
+ * Sign-in: email login link, Kakao, Google. Accounts and sessions live in D1.
+ * One instance per Worker isolate (the env object doesn't change inside one).
+ */
+const cache = new WeakMap<Env, ReturnType<typeof makeAuth>>();
+
+export function auth(env: Env) {
+  let a = cache.get(env);
+  if (!a) cache.set(env, (a = makeAuth(env)));
+  return a;
+}
+
+function makeAuth(env: Env) {
+  const hosts = env.AUTH_HOSTS.split(",").map((h) => h.trim()).filter(Boolean);
+  return betterAuth({
+    database: env.DB,
+    secret: env.BETTER_AUTH_SECRET,
+    basePath: "/api/auth",
+    // The address people use (localhost, the LAN address for the iPad, the deployed one).
+    baseURL: { allowedHosts: hosts },
+    session: {
+      expiresIn: 60 * 60 * 24 * 60, // stay signed in for 60 days
+      updateAge: 60 * 60 * 24,
+    },
+    account: { accountLinking: { enabled: true, trustedProviders: ["kakao", "google"] } },
+    socialProviders: {
+      ...(env.KAKAO_CLIENT_ID && {
+        kakao: {
+          clientId: env.KAKAO_CLIENT_ID,
+          clientSecret: env.KAKAO_CLIENT_SECRET ?? "",
+          // Kakao gives an email only to business apps: without one, use a stand-in address.
+          mapProfileToUser: (p: { id: number | string; kakao_account?: { email?: string } }) =>
+            p.kakao_account?.email ? {} : { email: `kakao-${p.id}@users.kakao.invalid` },
+        },
+      }),
+      ...(env.GOOGLE_CLIENT_ID && {
+        google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET ?? "" },
+      }),
+    },
+    plugins: [
+      magicLink({
+        expiresIn: 60 * 15,
+        sendMagicLink: async ({ email, url }) => sendLoginEmail(env, email, url),
+      }),
+    ],
+  });
+}
+
+async function sendLoginEmail(env: Env, to: string, url: string) {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+    // Development: no mail service set up, so the link goes to the terminal.
+    console.log(`\n[로그인 링크] ${to}\n${url}\n`);
+    return;
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: env.EMAIL_FROM,
+      to,
+      subject: "손글씨 스케줄러 로그인 링크",
+      html: `<p>아래 버튼을 누르면 로그인돼요. 15분 동안 쓸 수 있어요.</p>
+<p><a href="${url}" style="display:inline-block;padding:12px 20px;background:#222;color:#fff;border-radius:10px;text-decoration:none">로그인하기</a></p>
+<p style="color:#888;font-size:13px">직접 요청하지 않았다면 이 메일은 무시해도 괜찮아요.</p>`,
+    }),
+  });
+  if (!res.ok) throw new Error(`login email failed: ${res.status} ${await res.text()}`);
+}

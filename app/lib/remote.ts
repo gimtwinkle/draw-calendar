@@ -1,12 +1,12 @@
 import { entries as idbEntries, createStore } from "idb-keyval";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import type { Anniversary } from "./anniversary";
-import { sb } from "./supabase";
+import { api } from "./api";
 import type { DayDoc, Entry, Stroke } from "./types";
 
 /**
- * Shared schedules on Supabase. A day is stored as rows — one per line and one per
- * stroke — so two people writing different lines never overwrite each other.
+ * Shared schedules on the server (Cloudflare D1, see server/api.ts). A day is stored
+ * as rows — one per line and one per stroke — so two people writing different lines
+ * never overwrite each other.
  */
 
 interface LineRow {
@@ -74,16 +74,12 @@ function build(lines: LineRow[], strokes: StrokeRow[]): DayDoc {
 }
 
 export async function loadRemoteDays(cal: string, days: string[]): Promise<Record<string, DayDoc>> {
-  const client = sb()!;
-  const [{ data: lines, error: e1 }, { data: strokes, error: e2 }] = await Promise.all([
-    client.from("lines").select("*").eq("calendar_id", cal).in("day", days).eq("deleted", false),
-    client.from("strokes").select("*").eq("calendar_id", cal).in("day", days).eq("deleted", false),
-  ]);
-  if (e1 || e2) throw e1 ?? e2;
+  const q = days.map((d) => `d=${d}`).join("&");
+  const { lines, strokes } = await api<{ lines: LineRow[]; strokes: StrokeRow[] }>(`/calendars/${cal}/days?${q}`);
   const out: Record<string, DayDoc> = {};
   for (const d of days) {
-    const ls = (lines ?? []).filter((l) => l.day === d) as LineRow[];
-    const ss = (strokes ?? []).filter((s) => s.day === d) as StrokeRow[];
+    const ls = lines.filter((l) => l.day === d);
+    const ss = strokes.filter((s) => s.day === d);
     const kn = knownOf(cal, d);
     kn.lines.clear();
     kn.strokes.clear();
@@ -96,7 +92,6 @@ export async function loadRemoteDays(cal: string, days: string[]): Promise<Recor
 
 /** Send what changed on this day: new/edited lines, removed lines, new/erased strokes. */
 export async function syncRemoteDay(cal: string, day: string, doc: DayDoc, me: string): Promise<void> {
-  const client = sb()!;
   const kn = knownOf(cal, day);
   const upserts: LineRow[] = [];
   const seen = new Set<string>();
@@ -123,65 +118,91 @@ export async function syncRemoteDay(cal: string, day: string, doc: DayDoc, me: s
   const newStrokes = doc.strokes.filter((s) => !kn.strokes.has(s.id));
   const erased = [...kn.strokes].filter((id) => !strokeIds.has(id));
 
-  if (upserts.length) {
-    const { error } = await client.from("lines").upsert(upserts);
-    if (error) throw error;
-    upserts.forEach((r) => remember(cal, r));
-  }
-  if (removed.length) {
-    const { error } = await client.from("lines").update({ deleted: true }).in("id", removed);
-    if (error) throw error;
-    removed.forEach((id) => kn.lines.delete(id));
-  }
-  if (newStrokes.length) {
-    const { error } = await client
-      .from("strokes")
-      .upsert(newStrokes.map((s) => ({ id: s.id, calendar_id: cal, day, author_id: me, data: s, deleted: false })));
-    if (error) throw error;
-    newStrokes.forEach((s) => kn.strokes.add(s.id));
-  }
-  if (erased.length) {
-    const { error } = await client.from("strokes").update({ deleted: true }).in("id", erased);
-    if (error) throw error;
-    erased.forEach((id) => kn.strokes.delete(id));
-  }
+  if (!upserts.length && !removed.length && !newStrokes.length && !erased.length) return;
+  // One request per day; the server saves it all together.
+  await api(`/calendars/${cal}/days/${day}`, {
+    body: { lines: upserts, removed, strokes: newStrokes, erased },
+  });
+  upserts.forEach((r) => remember(cal, r));
+  removed.forEach((id) => kn.lines.delete(id));
+  newStrokes.forEach((s) => kn.strokes.add(s.id));
+  erased.forEach((id) => kn.strokes.delete(id));
 }
 
 export type RemoteChange =
   | { kind: "line"; day: string; entry: Entry; deleted: boolean; pos: number }
   | { kind: "stroke"; day: string; stroke: Stroke; deleted: boolean }
   | { kind: "anniversary" }
-  | { kind: "members" };
+  | { kind: "members" }
+  /** The live connection dropped and came back: changes made meanwhile weren't seen. */
+  | { kind: "reconnected" };
 
-/** Live changes made by anyone in this schedule. */
+interface LiveMessage {
+  lines?: LineRow[];
+  strokes?: StrokeRow[];
+  anniversary?: boolean;
+  members?: boolean;
+}
+
+/** Live changes made by anyone in this schedule (a WebSocket that reconnects by itself). */
 export function watchCalendar(cal: string, onChange: (c: RemoteChange) => void): () => void {
-  const client = sb();
-  if (!client) return () => {};
-  const filter = `calendar_id=eq.${cal}`;
-  const ch: RealtimeChannel = client
-    .channel(`cal:${cal}:${Math.random().toString(36).slice(2)}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "lines", filter }, (p) => {
-      const r = p.new as LineRow;
-      if (!r?.id) return;
+  if (typeof window === "undefined") return () => {};
+  let ws: WebSocket | null = null;
+  let stopped = false;
+  let opened = false;
+  let retry = 0;
+  let timer = 0;
+  let ping = 0;
+
+  const receive = (msg: LiveMessage) => {
+    for (const r of msg.lines ?? []) {
       remember(cal, r);
       onChange({ kind: "line", day: r.day, entry: lineToEntry(r), deleted: r.deleted, pos: r.pos });
-    })
-    .on("postgres_changes", { event: "*", schema: "public", table: "strokes", filter }, (p) => {
-      const r = p.new as StrokeRow;
-      if (!r?.id) return;
+    }
+    for (const r of msg.strokes ?? []) {
       const kn = knownOf(cal, r.day);
       if (r.deleted) kn.strokes.delete(r.id);
       else kn.strokes.add(r.id);
       onChange({ kind: "stroke", day: r.day, stroke: r.data, deleted: r.deleted });
-    })
-    .on("postgres_changes", { event: "*", schema: "public", table: "anniversaries", filter }, () =>
-      onChange({ kind: "anniversary" }),
-    )
-    .on("postgres_changes", { event: "*", schema: "public", table: "members", filter }, () =>
-      onChange({ kind: "members" }),
-    )
-    .subscribe();
-  return () => void client.removeChannel(ch);
+    }
+    if (msg.anniversary) onChange({ kind: "anniversary" });
+    if (msg.members) onChange({ kind: "members" });
+  };
+
+  const connect = () => {
+    const proto = window.location.protocol === "https:" ? "wss" : "ws";
+    const sock = new WebSocket(`${proto}://${window.location.host}/api/calendars/${cal}/live`);
+    ws = sock;
+    sock.onopen = () => {
+      if (opened) onChange({ kind: "reconnected" });
+      opened = true;
+      retry = 0;
+      // Keeps the connection from being dropped as idle.
+      ping = window.setInterval(() => sock.readyState === WebSocket.OPEN && sock.send("ping"), 25_000);
+    };
+    sock.onmessage = (e) => {
+      if (e.data === "pong") return;
+      try {
+        receive(JSON.parse(e.data) as LiveMessage);
+      } catch {
+        // not a change message
+      }
+    };
+    sock.onclose = () => {
+      window.clearInterval(ping);
+      if (stopped) return;
+      // Try again: 1s, 2s, 4s … at most every 30s.
+      timer = window.setTimeout(connect, Math.min(30_000, 1000 * 2 ** retry++));
+    };
+  };
+  connect();
+
+  return () => {
+    stopped = true;
+    window.clearTimeout(timer);
+    window.clearInterval(ping);
+    ws?.close();
+  };
 }
 
 /** Where the server puts this line in the day (for placing lines that arrive live). */
@@ -192,27 +213,16 @@ export function knownPos(cal: string, day: string, id: string): number | null {
 // ---------- anniversaries ----------
 
 export async function loadRemoteAnniversaries(cal: string): Promise<Anniversary[]> {
-  const { data, error } = await sb()!.from("anniversaries").select("data").eq("calendar_id", cal).eq("deleted", false);
-  if (error) throw error;
-  return (data ?? []).map((r) => r.data as Anniversary);
+  const { anniversaries } = await api<{ anniversaries: Anniversary[] }>(`/calendars/${cal}/anniversaries`);
+  return anniversaries;
 }
 
-export async function saveRemoteAnniversaries(cal: string, list: Anniversary[], me: string): Promise<void> {
-  const client = sb()!;
+export async function saveRemoteAnniversaries(cal: string, list: Anniversary[]): Promise<void> {
   const before = await loadRemoteAnniversaries(cal);
   const ids = new Set(list.map((a) => a.id));
   const added = list.filter((a) => !before.some((b) => b.id === a.id));
   const removed = before.filter((b) => !ids.has(b.id)).map((b) => b.id);
-  if (added.length) {
-    const { error } = await client
-      .from("anniversaries")
-      .upsert(added.map((a) => ({ id: a.id, calendar_id: cal, data: a, created_by: me, deleted: false })));
-    if (error) throw error;
-  }
-  if (removed.length) {
-    const { error } = await client.from("anniversaries").update({ deleted: true }).in("id", removed);
-    if (error) throw error;
-  }
+  if (added.length || removed.length) await api(`/calendars/${cal}/anniversaries`, { body: { added, removed } });
 }
 
 // ---------- first sign-in: bring this device's pages along ----------
@@ -223,7 +233,7 @@ export async function uploadLocalData(cal: string, me: string, localId: string |
   for (const [key, value] of all) {
     if (key === "anniversaries") {
       const list = (value as Anniversary[]).map((a) => ({ ...a, createdBy: me }));
-      if (list.length) await saveRemoteAnniversaries(cal, list, me);
+      if (list.length) await saveRemoteAnniversaries(cal, list);
       continue;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;

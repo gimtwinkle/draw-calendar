@@ -14,8 +14,8 @@ import { authorColor, useMyName } from "../lib/me";
 import picker from "./StylePicker.module.css";
 import css from "./AccountSheet.module.css";
 
-/** Which sign-in buttons to show (comma list in NEXT_PUBLIC_AUTH_PROVIDERS; default all). */
-const PROVIDERS = (process.env.NEXT_PUBLIC_AUTH_PROVIDERS ?? "kakao,google,email").split(",").map((p) => p.trim());
+/** Sign-in buttons that may show (comma list in NEXT_PUBLIC_AUTH_PROVIDERS; default all); only those the server has set up do. */
+const ALLOWED = (process.env.NEXT_PUBLIC_AUTH_PROVIDERS ?? "kakao,google,email").split(",").map((p) => p.trim());
 
 /** Sign in with an account, then invite people with a link to write in the same schedule. */
 export default function AccountSheet({ onClose, returnTo }: { onClose?: () => void; returnTo?: string }) {
@@ -48,6 +48,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   };
 
   const cal = acct.calendars.find((c) => c.id === acct.calendarId);
+  const providers = ALLOWED.filter((p) => acct.providers?.includes(p) ?? true);
 
   const body = (() => {
     if (acct.status === "off") {
@@ -66,17 +67,17 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
             연결할 때 그대로 옮겨져요.
           </p>
           <div className={css.logins}>
-            {PROVIDERS.includes("kakao") && (
+            {providers.includes("kakao") && (
               <button type="button" className={css.kakao} disabled={busy} onClick={() => run(() => signInWith("kakao", returnTo))}>
                 카카오로 계속하기
               </button>
             )}
-            {PROVIDERS.includes("google") && (
+            {providers.includes("google") && (
               <button type="button" className={css.google} disabled={busy} onClick={() => run(() => signInWith("google", returnTo))}>
                 Google로 계속하기
               </button>
             )}
-            {PROVIDERS.includes("email") &&
+            {providers.includes("email") &&
               (sent ? (
                 <p className={css.sent}>📮 {email}로 로그인 링크를 보냈어요. 메일의 링크를 누르면 연결돼요.</p>
               ) : (
