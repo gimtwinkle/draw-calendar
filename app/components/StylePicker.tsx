@@ -183,7 +183,7 @@ export default function StylePicker({
   );
 
   return (
-    <div className={css.backdrop} onClick={onClose}>
+    <div className={css.backdrop} onClick={onClose} data-nogesture>
       <div
         className={css.sheet}
         role="dialog"

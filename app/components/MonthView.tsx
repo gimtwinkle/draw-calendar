@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useNavGestures } from "../lib/gestures";
 import { WEEKDAYS, monthGrid, monthKey, parseMonth, todayKey } from "../lib/dates";
 import { styledKeyword } from "../lib/runs";
 import { lunarLabel } from "../lib/lunar";
@@ -37,6 +38,17 @@ export default function MonthView() {
     acct.status === "loading" ? "loading" : acct.status === "ready" && acct.calendarId ? acct.calendarId : "local";
   const [rev, setRev] = useState(0); // bumped when someone changes something
   const [accountOpen, setAccountOpen] = useState(false);
+
+  // Sideways: the month before / after. Up and down: the same month a year later / earlier.
+  // Pinching in: out to the year.
+  const router = useRouter();
+  useNavGestures({
+    onSwipe: (dir) => {
+      const step = dir === "left" ? 1 : dir === "right" ? -1 : dir === "up" ? 12 : -12;
+      router.push(`/?m=${monthKey(y, mi + step)}`);
+    },
+    onPinchIn: () => router.push(`/year?y=${y}`),
+  });
 
   useEffect(() => {
     if (source !== "loading") loadAnniversaries().then(setAnns);
@@ -73,7 +85,10 @@ export default function MonthView() {
           ‹
         </Link>
         <h1 className={css.title}>
-          {y}년 <b>{mi + 1}월</b>
+          <Link href={`/year?y=${y}`} title="한 해 보기">
+            {y}년
+          </Link>{" "}
+          <b>{mi + 1}월</b>
         </h1>
         <Link className={css.nav} href={`/?m=${monthKey(y, mi + 1)}`} aria-label="다음 달">
           ›
