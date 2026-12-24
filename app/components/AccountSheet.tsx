@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Logo from "./Logo";
 import {
   createInviteLink,
   errText,
@@ -74,6 +75,9 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
     if (acct.status === "signedOut") {
       return (
         <>
+          <div className={css.logo}>
+            <Logo size={36} />
+          </div>
           <p className={picker.subtitle}>
             계정을 연결하면 링크로 가족·친구를 초대해서 같은 스케줄을 함께 쓸 수 있어요. 이 기기에 쓴 내용은 처음
             연결할 때 그대로 옮겨져요.
@@ -175,7 +179,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
               {typeof navigator !== "undefined" && "share" in navigator && (
                 <button type="button" onClick={() => {
                     tutorialEvent("invite-sent");
-                    void navigator.share({ title: "손글씨 스케줄러 초대", url: link }).catch(() => {});
+                    void navigator.share({ title: "whatev 초대", url: link }).catch(() => {});
                   }}>
                   공유
                 </button>

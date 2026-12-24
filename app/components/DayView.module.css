@@ -368,7 +368,7 @@
   white-space: nowrap;
   border: 1.5px solid var(--accent);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   border-radius: 999px;
   cursor: pointer;
 }
@@ -443,4 +443,16 @@
   font-weight: 700;
   pointer-events: none;
   animation: followIn 0.18s ease-out;
+}
+
+/* a period schedule this day is in, with its days */
+.period {
+  border-radius: 4px;
+  padding: 3px 10px;
+  font-weight: 700;
+}
+
+.period small {
+  font-weight: 500;
+  color: var(--muted);
 }

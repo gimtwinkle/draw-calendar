@@ -15,7 +15,8 @@ import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
 import { errText } from "../lib/account";
 import NameSetup from "./NameSetup";
-import { loadAnniversaries, loadDay, saveAnniversaries, saveDay } from "../lib/store";
+import { loadAnniversaries, loadDay, loadPeriods, saveAnniversaries, saveDay } from "../lib/store";
+import { periodBg, periodsOn, type Period } from "../lib/period";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
 import AnniversarySheet from "./AnniversarySheet";
@@ -257,6 +258,11 @@ export default function DayView() {
   useEffect(() => {
     if (source !== "loading") loadAnniversaries().then(setAnns);
   }, [source]);
+  // period schedules this day falls in (made on the month page)
+  const [periods, setPeriods] = useState<Period[]>([]);
+  useEffect(() => {
+    if (source !== "loading") loadPeriods().then(setPeriods);
+  }, [source]);
   const changeAnns = (list: Anniversary[]) => {
     setAnns(list);
     void saveAnniversaries(list);
@@ -497,6 +503,7 @@ export default function DayView() {
     if (!editor || source === "loading" || source === "local") return;
     return watchCalendar(source, (c: RemoteChange) => {
       if (c.kind === "anniversary") return void loadAnniversaries().then(setAnns);
+      if (c.kind === "period") return void loadPeriods().then(setPeriods);
       if (c.kind === "members" || c.kind === "reconnected") return;
       if (c.day !== dateRef.current || loadedRef.current !== dateRef.current) return;
       if (c.kind === "stroke") {
@@ -925,7 +932,7 @@ export default function DayView() {
       {/* The header and the anniversary row stay on top while the page scrolls. */}
       <div className={css.top} ref={topRef}>
         <header className={css.header}>
-          <Link className={css.back} href={`/?m=${month}`} data-tut="back">
+          <Link className={css.back} href={`/?m=${month}&w=${date}`} data-tut="back">
             ‹ {Number(month.slice(5))}월
           </Link>
           <div className={css.titleBox}>
@@ -942,9 +949,18 @@ export default function DayView() {
           </button>
         </header>
 
-        {(holidayName(date) || anniversariesOn(anns, date).length > 0) && (
+        {(holidayName(date) || anniversariesOn(anns, date).length > 0 || periodsOn(periods, date).length > 0) && (
           <div className={css.dayInfo} data-ui>
             {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
+            {periodsOn(periods, date).map((p) => (
+              <span key={p.id} className={css.period} style={{ background: periodBg(p.color) }}>
+                {p.title}
+                <small>
+                  {" "}
+                  {Number(p.start.slice(5, 7))}.{Number(p.start.slice(8))}–{Number(p.end.slice(5, 7))}.{Number(p.end.slice(8))}
+                </small>
+              </span>
+            ))}
             {anniversariesOn(anns, date).map((a) => (
               <button key={a.id} type="button" className={css.ann} onClick={() => setAnnOpen(true)}>
                 {annEmoji(a.kind)} {a.title}

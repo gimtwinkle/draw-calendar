@@ -47,8 +47,11 @@ export default function ThemeSheet({ onClose }: { onClose: () => void }) {
               aria-pressed={layout === l.id}
             >
               {/* a tiny drawing of the layout */}
-              <span className={`${css.mini} ${l.id === "grid" ? css.miniGrid : css.miniList}`} aria-hidden>
-                {Array.from({ length: l.id === "grid" ? 21 : 6 }, (_, i) => (
+              <span
+                className={`${css.mini} ${l.id === "grid" ? css.miniGrid : css.miniWeek}`}
+                aria-hidden
+              >
+                {Array.from({ length: l.id === "grid" ? 21 : 9 }, (_, i) => (
                   <span key={i} />
                 ))}
               </span>

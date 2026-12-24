@@ -1,11 +1,14 @@
 import { createStore, get, getMany, set, del } from "idb-keyval";
 import { activeCalendar, account } from "./account";
 import type { Anniversary } from "./anniversary";
+import type { Period } from "./period";
 import { myId } from "./me";
 import {
   loadRemoteAnniversaries,
+  loadRemotePeriods,
   loadRemoteDays,
   saveRemoteAnniversaries,
+  saveRemotePeriods,
   syncRemoteDay,
 } from "./remote";
 import { emptyDay, type DayDoc } from "./types";
@@ -63,4 +66,19 @@ export async function saveAnniversaries(list: Anniversary[]): Promise<void> {
   const cal = activeCalendar();
   if (cal) return saveRemoteAnniversaries(cal.id, list);
   await set(ANN_KEY, list, db());
+}
+
+// Period schedules, like anniversaries, in one record of their own.
+const PERIOD_KEY = "periods";
+
+export async function loadPeriods(): Promise<Period[]> {
+  const cal = activeCalendar();
+  if (cal) return loadRemotePeriods(cal.id);
+  return (await get(PERIOD_KEY, db())) ?? [];
+}
+
+export async function savePeriods(list: Period[]): Promise<void> {
+  const cal = activeCalendar();
+  if (cal) return saveRemotePeriods(cal.id, list);
+  await set(PERIOD_KEY, list, db());
 }

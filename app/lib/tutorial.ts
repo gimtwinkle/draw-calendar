@@ -31,7 +31,7 @@ export const STEPS: Step[] = [
   {
     id: "welcome",
     page: "month",
-    title: "손글씨 스케줄러 사용법",
+    title: "whatev 사용법",
     body: "직접 따라 하면서 익혀요. 쓰기 → 꾸미기 → 함께 쓰기까지 2분이면 돼요.",
     button: "시작하기",
   },

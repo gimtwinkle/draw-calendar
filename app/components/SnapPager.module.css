@@ -1,0 +1,36 @@
+/* pages up and down, one at a time, snapping into place */
+.pager {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-auto-rows: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pager::-webkit-scrollbar {
+  display: none;
+}
+
+.slot {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.slot > * {
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 699px) {
+  /* leaves room for today's strip under the calendar */
+  .pager {
+    flex: 5 1 0;
+  }
+}

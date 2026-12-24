@@ -1,0 +1,68 @@
+/**
+ * Period schedules: one title over a run of days (겨울방학 12/22–12/31), made by dragging
+ * across the days on the month page and drawn there as a bar across them.
+ */
+export type PeriodColor = "peach" | "yellow" | "mint" | "blue" | "purple" | "gray";
+
+export interface Period {
+  id: string;
+  title: string;
+  /** first and last day, both included (YYYY-MM-DD, start <= end) */
+  start: string;
+  end: string;
+  color: PeriodColor;
+  createdBy?: string;
+}
+
+export const PERIOD_COLORS: { key: PeriodColor; label: string }[] = [
+  { key: "peach", label: "살구" },
+  { key: "yellow", label: "노랑" },
+  { key: "mint", label: "민트" },
+  { key: "blue", label: "하늘" },
+  { key: "purple", label: "보라" },
+  { key: "gray", label: "회색" },
+];
+
+/** The bar's color (the brand's tag colors, in globals.css). */
+export const periodBg = (c: PeriodColor) => `var(--tag-${c})`;
+
+export const periodsOn = (list: Period[], day: string) => list.filter((p) => p.start <= day && day <= p.end);
+
+/** One period's piece in a week row: columns `from`..`to` (0–6), stacked in `lane`. */
+export interface Segment {
+  period: Period;
+  from: number;
+  to: number;
+  lane: number;
+  /** goes on from the row before / into the row after */
+  fromBefore: boolean;
+  goesOn: boolean;
+}
+
+/**
+ * The bars in one week row (its seven days, in order). Longer and earlier ones go on top;
+ * each takes the first lane free across its days. At most `max` lanes; the rest don't show.
+ */
+export function weekSegments(list: Period[], week: string[], max = 3): { segments: Segment[]; lanes: number } {
+  const first = week[0];
+  const last = week[week.length - 1];
+  const here = list
+    .filter((p) => p.start <= last && p.end >= first)
+    .map((p) => {
+      const from = p.start < first ? 0 : week.indexOf(p.start);
+      const to = p.end > last ? week.length - 1 : week.indexOf(p.end);
+      return { p, from, to };
+    })
+    .sort((a, b) => a.from - b.from || b.to - b.from - (a.to - a.from) || a.p.id.localeCompare(b.p.id));
+  const taken: boolean[][] = [];
+  const segments: Segment[] = [];
+  for (const { p, from, to } of here) {
+    let lane = 0;
+    while (lane < max && taken[lane]?.slice(from, to + 1).some(Boolean)) lane++;
+    if (lane >= max) continue;
+    taken[lane] ??= [];
+    for (let i = from; i <= to; i++) taken[lane][i] = true;
+    segments.push({ period: p, from, to, lane, fromBefore: p.start < first, goesOn: p.end > last });
+  }
+  return { segments, lanes: taken.length };
+}

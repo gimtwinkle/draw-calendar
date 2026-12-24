@@ -24,7 +24,7 @@ export const THEMES: Theme[] = [
     name: "기본",
     kind: "color",
     price: 0,
-    swatch: ["#f6f4ef", "#ff7a45"],
+    swatch: ["#fdf6f3", "#f07c76", "#fde0dd"],
   },
   {
     id: "blossom",
@@ -68,10 +68,10 @@ export const THEMES: Theme[] = [
 export const DEFAULT_THEME = "paper";
 
 /** How the month page is laid out: the usual calendar grid, or day cards two to a row. */
-export type Layout = "grid" | "list2";
+export type Layout = "grid" | "week";
 export const LAYOUTS: { id: Layout; name: string; desc: string }[] = [
-  { id: "grid", name: "달력", desc: "한 달을 한눈에" },
-  { id: "list2", name: "2열 목록", desc: "날짜 카드가 두 줄로 쭉" },
+  { id: "grid", name: "월", desc: "한 달을 한눈에" },
+  { id: "week", name: "주", desc: "토요일부터 다음 일요일까지 아홉 칸" },
 ];
 export const THEME_KEY = "draw-calendar:theme";
 /** Themes bought on this device. Purchases will live on the account once there's a store. */

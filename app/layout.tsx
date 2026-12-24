@@ -3,9 +3,10 @@ import { THEME_SCRIPT } from "./lib/themes";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "손글씨 스케줄러",
+  title: "whatev",
   description: "타이핑과 펜슬로 함께 쓰는 한 달 스케줄러",
-  appleWebApp: { capable: true, title: "스케줄러", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "whatev", statusBarStyle: "default" },
+  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }] },
 };
 
 export const viewport: Viewport = {
@@ -14,7 +15,7 @@ export const viewport: Viewport = {
   // Small-text lines use inputs under 16px; this stops iOS from zooming in on focus.
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#f6f4ef",
+  themeColor: "#fdf6f3",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

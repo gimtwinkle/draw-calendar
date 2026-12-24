@@ -26,6 +26,75 @@
   font-weight: 800;
 }
 
+/* phones: "‹" up to the whole year, left of the title */
+.back {
+  width: 30px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  margin-right: -4px;
+  font-size: 28px;
+  line-height: 1;
+  color: var(--ink);
+  border-radius: 10px;
+}
+
+.back:active,
+.iconBtn:active {
+  background: var(--line-soft);
+}
+
+/* the calendar icon: back to this month, or on it, today's page */
+.iconBtn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--ink);
+}
+
+.iconBtn svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* 월 · 일 · 목록 */
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  padding: 4px;
+  margin: 0 2px 10px;
+  border-radius: 14px;
+  background: var(--line-soft);
+}
+
+.tab {
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tabOn {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 800;
+}
+
+@media (min-width: 700px) {
+  .tabs {
+    width: 220px;
+  }
+}
+
 /* year and month: the text shows, a see-through <select> on top takes the tap */
 .title {
   display: flex;
@@ -94,8 +163,9 @@
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   text-align: center;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
   padding-bottom: 6px;
 }
 
@@ -105,19 +175,19 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   grid-template-rows: repeat(6, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-  border-radius: 6px;
-  overflow: hidden;
+  /* each day its own card, close together */
+  gap: 2px;
+  /* the gap to the next month's page below */
+  padding-bottom: 6px;
 }
 
 .cell {
   position: relative;
   isolation: isolate; /* lets the anniversary icon sit behind the text */
-  border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  padding: 3px 3px 2px;
+  background: var(--surface);
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--line-soft);
+  padding: 4px 4px 2px;
   min-width: 0;
   overflow: hidden;
   display: flex;
@@ -170,7 +240,14 @@
 }
 
 .outside {
-  background: var(--paper);
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  box-shadow: none;
+}
+
+/* a holiday in this month: the whole card blushes */
+.holidayCell {
+  background: var(--accent-soft);
+  box-shadow: none;
 }
 
 .outside .num,
@@ -179,8 +256,8 @@
 }
 
 .isToday .num {
-  color: var(--surface) !important;
-  background: var(--ink);
+  color: #fff !important;
+  background: var(--accent);
   border-radius: 999px;
   padding: 0 6px;
   align-self: flex-start;
@@ -386,15 +463,6 @@
   margin-left: 10px;
 }
 
-/* pushes the buttons right when the 음력 switch is hidden (2열 목록) */
-.spacer {
-  margin-left: auto;
-}
-
-.today + .spacer {
-  display: none;
-}
-
 /* holiday name and anniversary stickers at the top of a cell */
 .holiday,
 .ann {
@@ -503,8 +571,7 @@
     gap: 6px;
   }
   .year {
-    font-size: 15px;
-    font-weight: 700;
+    font-weight: 800;
     color: var(--ink);
   }
   .today,
@@ -549,6 +616,11 @@
 
 .xmas .account,
 .xmas .help,
+.xmas .iconBtn {
+  background: rgba(255, 250, 247, 0.92);
+  border-radius: 50%;
+}
+
 .xmas .today {
   background: rgba(255, 250, 247, 0.92);
   border-color: transparent;
@@ -665,4 +737,102 @@
 
 .menuItem:active {
   background: var(--line-soft);
+}
+
+/* 공유: an icon; once signed in, the number of people writing in this schedule */
+.share {
+  position: relative;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.shareOn {
+  color: var(--accent-text);
+}
+
+.shareCount {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* ---------- period schedules: bars across the days ---------- */
+.cell {
+  -webkit-touch-callout: none; /* holding a day picks days, no link preview */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* the days being dragged across */
+.picked {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* room under the day number for the row's bars */
+.barSpace {
+  flex: none;
+  height: calc(var(--lanes) * 16px);
+}
+
+.bar {
+  --top: 23px;
+  --step: 16px;
+  z-index: 1;
+  align-self: start;
+  min-width: 0;
+  height: 14px;
+  margin: calc(var(--top) + var(--lane) * var(--step)) 2px 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* carried on from the row above / on into the row below: open on that side */
+.barFromBefore {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.barGoesOn {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+@media (min-width: 700px) {
+  .barSpace {
+    height: calc(var(--lanes) * 19px);
+  }
+  .bar {
+    --top: 29px;
+    --step: 19px;
+    height: 17px;
+    padding: 0 6px;
+    font-size: 12px;
+    line-height: 17px;
+  }
 }
