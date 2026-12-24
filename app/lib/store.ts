@@ -8,10 +8,12 @@ import {
   loadRemoteAnniversaries,
   loadRemotePeriods,
   loadRemoteShifts,
+  loadRemotePhoto,
   loadRemoteDays,
   saveRemoteAnniversaries,
   saveRemotePeriods,
   saveRemoteShifts,
+  saveRemotePhoto,
   syncRemoteDay,
 } from "./remote";
 import { emptyDay, type DayDoc } from "./types";
@@ -84,6 +86,23 @@ export async function savePeriods(list: Period[]): Promise<void> {
   const cal = activeCalendar();
   if (cal) return saveRemotePeriods(cal.id, list);
   await set(PERIOD_KEY, list, db());
+}
+
+// A day's photo (one at most): a record of its own, so the month's pages stay light.
+const photoKey = (day: string) => `photo:${day}`;
+
+export async function loadPhoto(day: string): Promise<string | null> {
+  const cal = activeCalendar();
+  if (cal) return loadRemotePhoto(cal.id, day);
+  return (await get(photoKey(day), db())) ?? null;
+}
+
+/** Attach the day's photo (a data URL), or with null take it off. */
+export async function savePhoto(day: string, photo: string | null): Promise<void> {
+  const cal = activeCalendar();
+  if (cal) return saveRemotePhoto(cal.id, day, photo);
+  if (photo) await set(photoKey(day), photo, db());
+  else await del(photoKey(day), db());
 }
 
 // Shift marks: one record, day → kind.

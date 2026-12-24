@@ -191,3 +191,69 @@
   line-height: 16px;
   color: var(--ink);
 }
+
+/* ---------- 글씨 크기 2번 (크게) ---------- */
+:global(html[data-size="large"]) .num {
+  font-size: 20px;
+}
+:global(html[data-size="large"]) .dow {
+  font-size: 13px;
+}
+:global(html[data-size="large"]) .lines {
+  font-size: 14.5px;
+}
+:global(html[data-size="large"]) .time {
+  font-size: 13px;
+}
+:global(html[data-size="large"]) .tags {
+  font-size: 12.5px;
+}
+:global(html[data-size="large"]) .shift {
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+@media (min-width: 700px) {
+  :global(html[data-size="large"]) .num {
+    font-size: 24px;
+  }
+  :global(html[data-size="large"]) .lines {
+    font-size: 16.5px;
+  }
+  :global(html[data-size="large"]) .time {
+    font-size: 14px;
+  }
+}
+
+/* ---------- 글씨 크기 3번 (아주 크게) ---------- */
+:global(html[data-size="xlarge"]) .num {
+  font-size: 23px;
+}
+:global(html[data-size="xlarge"]) .dow {
+  font-size: 14px;
+}
+:global(html[data-size="xlarge"]) .lines {
+  font-size: 16.5px;
+}
+:global(html[data-size="xlarge"]) .time {
+  font-size: 14.5px;
+}
+:global(html[data-size="xlarge"]) .tags {
+  font-size: 14px;
+}
+:global(html[data-size="xlarge"]) .shift {
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+@media (min-width: 700px) {
+  :global(html[data-size="xlarge"]) .num {
+    font-size: 28px;
+  }
+  :global(html[data-size="xlarge"]) .lines {
+    font-size: 18.5px;
+  }
+  :global(html[data-size="xlarge"]) .time {
+    font-size: 15.5px;
+  }
+}

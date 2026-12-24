@@ -1,0 +1,83 @@
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 4px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.option b {
+  white-space: nowrap;
+}
+
+.option small {
+  font-size: 10.5px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* a day cell, as it will look on the month page */
+.cell {
+  width: 76px;
+  height: 70px;
+  margin-bottom: 4px;
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink);
+  text-align: left;
+  overflow: hidden;
+}
+
+.num {
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.text {
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+/* on the tutorial's dark card */
+.dark {
+  margin-top: 12px;
+}
+
+.dark .option {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+.dark .option small {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.dark .on {
+  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.12);
+}

@@ -137,6 +137,7 @@ export type RemoteChange =
   | { kind: "anniversary" }
   | { kind: "period" }
   | { kind: "shift" }
+  | { kind: "photo"; day: string }
   | { kind: "members" }
   /** The live connection dropped and came back: changes made meanwhile weren't seen. */
   | { kind: "reconnected" };
@@ -147,6 +148,8 @@ interface LiveMessage {
   anniversary?: boolean;
   period?: boolean;
   shift?: boolean;
+  /** the day whose photo changed */
+  photo?: string;
   members?: boolean;
 }
 
@@ -174,6 +177,7 @@ export function watchCalendar(cal: string, onChange: (c: RemoteChange) => void):
     if (msg.anniversary) onChange({ kind: "anniversary" });
     if (msg.period) onChange({ kind: "period" });
     if (msg.shift) onChange({ kind: "shift" });
+    if (msg.photo) onChange({ kind: "photo", day: msg.photo });
     if (msg.members) onChange({ kind: "members" });
   };
 
@@ -261,6 +265,17 @@ export async function saveRemoteShifts(cal: string, marks: Record<string, ShiftK
   if (Object.keys(marks).length) await api(`/calendars/${cal}/shifts`, { body: { marks } });
 }
 
+// ---------- photos: one per day ----------
+
+export async function loadRemotePhoto(cal: string, day: string): Promise<string | null> {
+  const { photo } = await api<{ photo: string | null }>(`/calendars/${cal}/photos/${day}`);
+  return photo;
+}
+
+export async function saveRemotePhoto(cal: string, day: string, photo: string | null): Promise<void> {
+  await api(`/calendars/${cal}/photos/${day}`, { body: { photo } });
+}
+
 // ---------- first sign-in: bring this device's pages along ----------
 
 export async function uploadLocalData(cal: string, me: string, localId: string | null): Promise<void> {
@@ -270,6 +285,10 @@ export async function uploadLocalData(cal: string, me: string, localId: string |
     if (key === "anniversaries") {
       const list = (value as Anniversary[]).map((a) => ({ ...a, createdBy: me }));
       if (list.length) await saveRemoteAnniversaries(cal, list);
+      continue;
+    }
+    if (key.startsWith("photo:")) {
+      await saveRemotePhoto(cal, key.slice(6), value as string);
       continue;
     }
     if (key === "shifts") {

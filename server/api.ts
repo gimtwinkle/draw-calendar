@@ -489,6 +489,50 @@ app.post("/api/calendars/:cal/shifts", signedIn, async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------- photos: one per day ----------
+
+/** A shrunk image as a data URL; the page makes it well under this. */
+const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const PHOTO_MAX = 1_400_000;
+
+app.get("/api/calendars/:cal/photos/:day", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  const day = param(c, "day");
+  if (!DAY.test(day)) throw new HttpError(400, "bad day");
+  await mustBeMember(c, cal);
+  const row = await c.env.DB.prepare("select data from photos where calendar_id = ? and day = ?")
+    .bind(cal, day)
+    .first<{ data: string }>();
+  return c.json({ photo: row?.data ?? null });
+});
+
+/** `photo`: the day's new photo, or null to take it off. */
+app.post("/api/calendars/:cal/photos/:day", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  const day = param(c, "day");
+  if (!DAY.test(day)) throw new HttpError(400, "bad day");
+  await mustBeMember(c, cal);
+  const { photo = null } = await body<{ photo?: string | null }>(c);
+  const db = c.env.DB;
+  if (photo === null) {
+    await db.prepare("delete from photos where calendar_id = ? and day = ?").bind(cal, day).run();
+  } else {
+    if (typeof photo !== "string" || photo.length > PHOTO_MAX || !PHOTO.test(photo)) {
+      throw new HttpError(400, "bad photo");
+    }
+    await db
+      .prepare(
+        `insert into photos (calendar_id, day, data, updated_by) values (?, ?, ?, ?)
+         on conflict (calendar_id, day) do update set data = excluded.data, updated_by = excluded.updated_by,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+      )
+      .bind(cal, day, photo, c.get("userId"))
+      .run();
+  }
+  tell(c, cal, { photo: day });
+  return c.json({ ok: true });
+});
+
 // ---------- live ----------
 
 /** WebSocket: changes anyone makes in this schedule, as they're saved. */
