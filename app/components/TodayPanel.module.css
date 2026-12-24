@@ -145,3 +145,16 @@
   font-weight: 700;
   font-size: 15px;
 }
+
+/* 연말 theme: a rounder strip with snow and a lantern instead of the fade */
+.xmas {
+  position: relative;
+  border: 0;
+  border-radius: 22px;
+  margin-top: 12px;
+  box-shadow:
+    0 0 0 1px rgba(214, 190, 182, 0.35),
+    0 -2px 14px rgba(120, 70, 60, 0.08);
+  -webkit-mask-image: none;
+  mask-image: none;
+}

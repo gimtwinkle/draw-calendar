@@ -26,7 +26,7 @@ import { textStyleClass } from "./textStyles";
 import { useLayout, useTheme } from "../lib/theme";
 import MonthCards from "./MonthCards";
 import ThemeSheet from "./ThemeSheet";
-import cardsCss from "./MonthCards.module.css";
+import { DayDecor, Scene } from "./YearEndDecor";
 import css from "./MonthView.module.css";
 
 export default function MonthView() {
@@ -107,7 +107,8 @@ export default function MonthView() {
   }, [cur, source, rev]);
 
   return (
-    <main className={`${css.wrap} ${festive ? cardsCss.night : ""}`}>
+    <main className={`${css.wrap} ${festive ? css.xmas : ""}`}>
+      {festive && <Scene />}
       <header className={css.header}>
         <Link className={`${css.nav} ${css.wideOnly}`} href={`/?m=${monthKey(y, mi - 1)}`} aria-label="이전 달">
           ‹
@@ -246,6 +247,8 @@ export default function MonthView() {
                     outside && css.outside,
                     d === today && css.isToday,
                     (dow === 0 || holidayName(d)) && css.sun,
+                    holidayName(d) && !outside && css.holidayCell,
+                    festive && d.endsWith("-12-25") && css.christmas,
                     dow === 6 && !holidayName(d) && css.sat,
                   ]
                     .filter(Boolean)
@@ -301,6 +304,7 @@ export default function MonthView() {
                     })}
                   </ul>
                   {doc && doc.strokes.length > 0 && <InkThumb strokes={doc.strokes} />}
+                  {festive && !outside && <DayDecor date={d} />}
                 </Link>
               );
             })}
@@ -313,6 +317,7 @@ export default function MonthView() {
           doc={todayDoc?.day === today ? todayDoc.doc : undefined}
           open={todayOpen}
           onOpenChange={setTodayOpen}
+          festive={festive}
         />
       )}
       <Tutorial page="month" overSheet={accountOpen || todayOpen || themeOpen} />

@@ -79,16 +79,19 @@ html[data-theme="sky"] {
   --accent-soft: #dde9fb;
 }
 
-/* 연말: cream paper, holly red, gold; the month page adds a snowy night behind the cards */
+/* 연말: blush paper, cocoa ink, holly red; Saturdays turn pine green.
+   The month page adds a snowy village on top (YearEndDecor). */
 html[data-theme="yearend"] {
-  --paper: #f5efe4;
-  --surface: #fffdf8;
-  --ink: #1d2721;
-  --line: #e5dac6;
-  --line-soft: #efe7d8;
+  --paper: #f7efec;
+  --surface: #fffaf7;
+  --ink: #3a2622;
+  --muted: #9c8a85;
+  --line: #ecdcd6;
+  --line-soft: #f3e8e3;
+  --blue: #2e7d4f;
   --accent: #c8102e;
-  --accent-soft: #fbe1e5;
+  --accent-soft: #fbe1e2;
   --highlight: #ffe08a;
   --gold: #d4af37;
-  --pine: #0f3b2e;
+  --pine: #2e5e45;
 }

@@ -483,9 +483,104 @@
   }
 }
 
-/* 연말 theme on the calendar grid: weekday names read light on the night */
-:global(html[data-theme="yearend"]) .weekdays {
-  color: rgba(255, 248, 231, 0.75);
+/* ---------- 연말 theme: the days as cards hanging on rings, under a snowy village ---------- */
+.xmas {
+  position: relative;
+  isolation: isolate;
+}
+
+.xmas .title {
+  color: var(--ink);
+}
+
+/* room for the village: the weekdays sit on the snowy hill, the title clears the pines */
+.xmas .header {
+  padding-left: 40px;
+  padding-bottom: 48px;
+}
+
+@media (min-width: 700px) {
+  .xmas .header {
+    padding-left: 84px;
+    padding-right: 56px;
+  }
+}
+
+.xmas .account,
+.xmas .help,
+.xmas .today {
+  background: rgba(255, 250, 247, 0.92);
+  border-color: transparent;
+  box-shadow: 0 2px 10px rgba(120, 60, 60, 0.12);
+}
+
+.xmas .weekdays {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 4px 0 8px;
+}
+
+.xmas .grid {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  gap: 7px 6px;
+  padding-top: 5px;
+}
+
+.xmas .cell {
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px rgba(214, 190, 182, 0.35),
+    0 3px 8px rgba(120, 70, 60, 0.08);
+  overflow: visible;
+  padding-top: 5px;
+}
+
+/* the ring each card hangs from */
+.xmas .cell::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -5px;
+  border: 2px solid #d8c4bb;
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+.xmas .cell:active {
+  background: var(--accent-soft);
+}
+
+.xmas .outside {
+  background: rgba(255, 250, 247, 0.5);
+  box-shadow: 0 0 0 1px rgba(214, 190, 182, 0.2);
+}
+
+.xmas .holidayCell {
+  background: #fde6e4;
+  box-shadow:
+    0 0 0 1px #f4c9c6,
+    0 3px 8px rgba(200, 16, 46, 0.08);
+}
+
+.xmas .christmas::before {
+  display: none; /* the bow hangs it instead */
+}
+
+.xmas .isToday .num {
+  background: var(--accent);
+}
+
+.xmas .keywords {
+  position: relative;
 }
 
 /* the ⋯ menu on phones */

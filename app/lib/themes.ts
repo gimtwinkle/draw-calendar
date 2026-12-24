@@ -59,10 +59,9 @@ export const THEMES: Theme[] = [
     name: "연말",
     kind: "design",
     price: 0,
-    swatch: ["#0f3b2e", "#c8102e", "#d4af37"],
-    layout: "list2",
+    swatch: ["#e7c9cf", "#c8102e", "#2e7d4f"],
     festive: true,
-    desc: "눈 내리는 밤, 하루하루가 카드로 놓여요",
+    desc: "눈 덮인 마을, 하루하루가 카드로 걸려 있어요",
   },
 ];
 
