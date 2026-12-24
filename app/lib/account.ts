@@ -81,6 +81,27 @@ export function activeCalendar(): SharedCalendar | null {
   return s.calendars.find((c) => c.id === s.calendarId) ?? null;
 }
 
+/** Someone else writes in the open schedule too. Until then names stay out of sight. */
+export function isShared(): boolean {
+  return (activeCalendar()?.members.length ?? 0) > 1;
+}
+
+export function useIsShared(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    isShared,
+    () => false,
+  );
+}
+
+/** A member's display name in the open schedule. */
+export function memberName(userId: string): string | null {
+  return activeCalendar()?.members.find((m) => m.userId === userId)?.name ?? null;
+}
+
 /** Name tag color index of a member of the open schedule. */
 export function memberColor(userId: string): number | null {
   return activeCalendar()?.members.find((m) => m.userId === userId)?.color ?? null;

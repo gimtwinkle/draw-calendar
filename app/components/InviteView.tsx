@@ -29,7 +29,7 @@ export default function InviteView() {
     return (
       <>
         <AccountSheet returnTo={typeof window === "undefined" ? undefined : window.location.href} />
-        <NameSetup />
+        <NameSetup force />
       </>
     );
   }
@@ -48,7 +48,7 @@ export default function InviteView() {
               : "함께 쓰는 스케줄에 들어가는 중…"}
         </p>
       </div>
-      <NameSetup />
+      <NameSetup force />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   useAccount,
 } from "../lib/account";
 import { authorColor, useMyName } from "../lib/me";
+import NameSetup from "./NameSetup";
 import picker from "./StylePicker.module.css";
 import css from "./AccountSheet.module.css";
 
@@ -27,6 +28,8 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [askName, setAskName] = useState(false);
+  const makeLink = () => run(async () => setLink(await createInviteLink()));
 
   useEffect(() => {
     if (!onClose) return;
@@ -170,7 +173,8 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
               type="button"
               className={picker.done}
               disabled={busy || !cal}
-              onClick={() => run(async () => setLink(await createInviteLink()))}
+              // Sharing starts here, so this is when a name is needed.
+              onClick={() => (name ? makeLink() : setAskName(true))}
             >
               초대 링크 만들기
             </button>
@@ -193,6 +197,15 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
         </div>
         {body}
         {(error || acct.error) && <p className={css.error}>{error ?? acct.error}</p>}
+        {askName && (
+          <NameSetup
+            force
+            onDone={() => {
+              setAskName(false);
+              void makeLink();
+            }}
+          />
+        )}
         {onClose && (
           <button type="button" className={css.close} onClick={onClose}>
             닫기

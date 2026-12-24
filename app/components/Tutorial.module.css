@@ -94,14 +94,41 @@
   color: #fff;
 }
 
+/* the finished quest, under the dim layer */
+.done {
+  pointer-events: none;
+}
+
+/* dims the quest card and shows "잘했어요" in its place */
 .cheer {
-  background: #1f8a4c;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: rgba(12, 12, 16, 0.72);
+  display: grid;
+  place-items: center;
+  animation: dimIn 0.18s ease-out;
 }
 
 .cheerText {
-  font-size: 16px;
-  font-weight: 700;
-  text-align: center;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff;
+  animation: cheerPop 0.32s cubic-bezier(0.2, 1.4, 0.5, 1);
+}
+
+@keyframes dimIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cheerPop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
 }
 
 .ring {

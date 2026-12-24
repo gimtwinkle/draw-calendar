@@ -17,8 +17,12 @@ import { textStyleClass } from "../textStyles";
 /** Live values the editor reads from React. */
 export interface PlannerContext {
   me: () => string;
-  /** my display name, put on every line I write */
+  /** my display name, put on every line I write ("" until chosen) */
   myName: () => string;
+  /** name tags are shown only when someone else writes here too */
+  showNames: () => boolean;
+  /** a member's name in the shared schedule */
+  memberName: (id: string) => string | null;
   /** Style for whatever gets typed next. Text already written keeps its own style. */
   current: () => { styles: StyleKey[]; sticker: string };
   flashIds: () => Set<string>;
@@ -242,7 +246,7 @@ export function plannerExtensions(ctx: PlannerContext) {
                 }
                 if (p.content.size === 0 && (attrs.authorId !== me || attrs.struck)) {
                   attrs.authorId = me;
-                  attrs.authorName = ctx.myName();
+                  attrs.authorName = ctx.myName() || null;
                   attrs.struck = false;
                   attrs.struckBy = null;
                   dirty = true;
@@ -251,8 +255,8 @@ export function plannerExtensions(ctx: PlannerContext) {
                   attrs.authorId = me;
                   dirty = true;
                 }
-                if (attrs.authorId === me && attrs.authorName !== ctx.myName()) {
-                  attrs.authorName = ctx.myName();
+                if (attrs.authorId === me && attrs.authorName !== (ctx.myName() || null)) {
+                  attrs.authorName = ctx.myName() || null;
                   dirty = true;
                 }
                 seen.add(attrs.id);
@@ -308,9 +312,14 @@ export function plannerExtensions(ctx: PlannerContext) {
                 const after = prev;
                 prev = p;
                 // Name tag before every line: who wrote it, in that person's color.
-                if (p.content.size > 0 && p.attrs.authorId) {
-                  const name = (p.attrs.authorName as string | null) ?? (p.attrs.authorId === me ? ctx.myName() : "?");
-                  const color = authorColor(p.attrs.authorId);
+                if (ctx.showNames() && p.content.size > 0 && p.attrs.authorId) {
+                  const id = p.attrs.authorId as string;
+                  const name =
+                    (id === me ? ctx.myName() : null) ||
+                    (p.attrs.authorName as string | null) ||
+                    ctx.memberName(id) ||
+                    (id === me ? "나" : "?");
+                  const color = authorColor(id);
                   decos.push(
                     Decoration.widget(pos + 1, () => nameTag(name, color), {
                       side: -1,
