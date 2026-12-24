@@ -62,7 +62,7 @@ export default function AnniversarySheet({ date, list, me, onChange, onClose }: 
   };
 
   return (
-    <div className={picker.backdrop} onClick={onClose}>
+    <div className={picker.backdrop} onClick={onClose} data-nogesture>
       <div className={picker.sheet} role="dialog" aria-modal="true" aria-label="기념일 스티커" onClick={(e) => e.stopPropagation()}>
         <div className={picker.grip} />
         <div className={picker.head}>

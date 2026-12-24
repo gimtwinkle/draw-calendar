@@ -4,9 +4,10 @@ import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addDays, dayTitle, fromKey } from "../lib/dates";
+import { addDays, addMonthsKeepDay, dayTitle, fromKey } from "../lib/dates";
+import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
 import { useIsPad } from "../lib/device";
 import { myId, myName } from "../lib/me";
@@ -737,6 +738,20 @@ export default function DayView() {
       ro.disconnect();
     };
   }, []);
+
+  // ---------- finger gestures ----------
+  // Sideways: the day before / after. Up and down: the same day in the next / previous month.
+  // Pinching in: out to the month.
+  const router = useRouter();
+  useNavGestures({
+    disabled: () => !valid || fingerDrawRef.current || drawing.current !== null,
+    onSwipe: (dir) => {
+      const to =
+        dir === "left" ? addDays(date, 1) : dir === "right" ? addDays(date, -1) : addMonthsKeepDay(date, dir === "up" ? 1 : -1);
+      router.push(`/day/${to}`);
+    },
+    onPinchIn: () => router.push(`/?m=${date.slice(0, 7)}`),
+  });
 
   const inkBottom = useMemo(() => {
     let max = 0;

@@ -18,6 +18,13 @@ export function addDays(key: string, n: number): string {
   return toKey(d);
 }
 
+/** The same day n months away; the 31st becomes the month's last day when it has fewer. */
+export function addMonthsKeepDay(key: string, n: number): string {
+  const d = fromKey(key)!;
+  const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate();
+  return toKey(new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last)));
+}
+
 /** "2026-12" → [year, monthIndex] */
 export function parseMonth(m: string | null): [number, number] | null {
   const r = m && /^(\d{4})-(\d{2})$/.exec(m);

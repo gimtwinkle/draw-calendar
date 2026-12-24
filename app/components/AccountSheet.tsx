@@ -185,7 +185,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   })();
 
   return (
-    <div className={picker.backdrop} onClick={onClose}>
+    <div className={picker.backdrop} onClick={onClose} data-nogesture>
       <div className={picker.sheet} role="dialog" aria-modal="true" aria-label="계정과 공유" onClick={(e) => e.stopPropagation()}>
         <div className={picker.grip} />
         <div className={picker.head}>

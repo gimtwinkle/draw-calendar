@@ -18,7 +18,7 @@ export default function NameSetup() {
   };
 
   return (
-    <div className={css.backdrop}>
+    <div className={css.backdrop} data-nogesture>
       <form className={css.card} onSubmit={submit} data-ui>
         <strong className={css.title}>표시될 이름 정하기</strong>
         <p className={css.body}>
