@@ -23,7 +23,7 @@ import NameSetup from "./NameSetup";
 import Tutorial from "./Tutorial";
 import { startTutorial } from "../lib/tutorial";
 import { textStyleClass } from "./textStyles";
-import { useTheme } from "../lib/theme";
+import { useLayout, useTheme } from "../lib/theme";
 import MonthCards from "./MonthCards";
 import ThemeSheet from "./ThemeSheet";
 import cardsCss from "./MonthCards.module.css";
@@ -52,8 +52,9 @@ export default function MonthView() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [todayOpen, setTodayOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
-  // A design theme may lay the month out as cards instead of the grid.
-  const cards = useTheme().layout === "cards";
+  // The month as the calendar grid, or as day cards two to a row; a design theme may dress it up.
+  const cards = useLayout() === "list2";
+  const festive = !!useTheme().festive;
 
   // Sideways: the month before / after. Up and down: the same month a year later / earlier.
   // Pinching in: out to the year.
@@ -106,7 +107,7 @@ export default function MonthView() {
   }, [cur, source, rev]);
 
   return (
-    <main className={`${css.wrap} ${cards ? cardsCss.night : ""}`}>
+    <main className={`${css.wrap} ${festive ? cardsCss.night : ""}`}>
       <header className={css.header}>
         <Link className={`${css.nav} ${css.wideOnly}`} href={`/?m=${monthKey(y, mi - 1)}`} aria-label="이전 달">
           ‹
@@ -125,6 +126,7 @@ export default function MonthView() {
             오늘
           </Link>
         )}
+        {cards && <span className={`${css.spacer} ${css.wideOnly}`} aria-hidden />}
         {!cards && (
           <label className={`${css.switch} ${css.wideOnly}`} title="음력 날짜 표시">
             <span>음력</span>
@@ -218,7 +220,7 @@ export default function MonthView() {
       </header>
 
       {cards ? (
-        <MonthCards month={cur} days={days} docs={docs} anns={anns} today={today} />
+        <MonthCards month={cur} days={days} docs={docs} anns={anns} today={today} festive={festive} />
       ) : (
         <>
           <div className={css.weekdays}>
