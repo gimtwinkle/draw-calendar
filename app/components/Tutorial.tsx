@@ -108,7 +108,14 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
             <p className={css.cheerText}>잘했어요! 👍</p>
           </div>
         )}
-        <div className={t.cheer ? css.done : undefined} aria-hidden={t.cheer || undefined}>
+        {/* the keyboard is up: one thin line, so what is being typed stays in sight */}
+        <p className={css.brief}>
+          <span className={css.count}>
+            {num}/{total}
+          </span>
+          <span>{here ? (step.brief ?? step.title) : step.title}</span>
+        </p>
+        <div className={`${css.full} ${t.cheer ? css.done : ""}`} aria-hidden={t.cheer || undefined}>
           {welcome && (
             <div className={css.logo}>
               <Logo size={44} />
