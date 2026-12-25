@@ -21,6 +21,7 @@ export class LiveInk {
 
   /** Start a stroke. `pts` is read again on every frame: just keep adding to it, then call `draw`. */
   begin(pts: InkPoint[], pen: boolean, style: PenStyle) {
+    this.clear();
     this.fit();
     this.stroke = { pts, pen, style };
     // like the finished ones: see .highlighters and InkPath
@@ -42,6 +43,19 @@ export class LiveInk {
     this.raf = 0;
     this.stroke = null;
     this.wipe();
+  }
+
+  /**
+   * The finished stroke is in the <svg> now. The canvas may reach the screen a frame before the <svg> does,
+   * and the stroke would blink, so it stays a moment longer. (Not see-through ink: twice is darker.)
+   */
+  settle() {
+    const s = this.stroke;
+    if (!s || s.style.highlighter || s.style.pencil) return this.clear();
+    cancelAnimationFrame(this.raf);
+    this.raf = requestAnimationFrame(() => {
+      this.raf = requestAnimationFrame(() => this.clear());
+    });
   }
 
   /** Lay the canvas over the visible part of the page. (Setting its size is slow, so only when it changed.) */

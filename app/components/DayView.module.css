@@ -20,8 +20,8 @@
 }
 
 .header {
-  height: calc(64px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 8px 0;
+  height: calc(64px + var(--safe-top));
+  padding: var(--safe-top) 8px 0;
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -277,7 +277,7 @@
 
 @media (min-width: 700px) {
   .header {
-    padding: env(safe-area-inset-top) 20px 0;
+    padding: var(--safe-top) 20px 0;
   }
   .title {
     font-size: 21px;
@@ -309,7 +309,7 @@
 
 .notice {
   position: fixed;
-  top: calc(12px + env(safe-area-inset-top));
+  top: calc(12px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 130;
