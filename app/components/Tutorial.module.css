@@ -13,11 +13,11 @@
 }
 
 .top {
-  top: calc(64px + env(safe-area-inset-top));
+  top: calc(64px + var(--safe-top));
 }
 
 .topmost {
-  top: calc(8px + env(safe-area-inset-top));
+  top: calc(8px + var(--safe-top));
   z-index: 120;
 }
 

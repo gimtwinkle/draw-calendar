@@ -1,6 +1,6 @@
 .wrap {
   min-height: 100dvh;
-  padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+  padding: calc(8px + var(--safe-top)) max(8px, env(safe-area-inset-right))
     calc(16px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   max-width: 1200px;
   margin: 0 auto;

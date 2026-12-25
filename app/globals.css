@@ -40,6 +40,19 @@
   margin: 0;
 }
 
+/* Room kept free at the top of every page. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+/* Installed on an iPad, the system fades the top of the page under the status bar, further down than
+   the inset it reports. */
+@media (display-mode: standalone) and (any-pointer: coarse) and (min-width: 700px) {
+  :root {
+    --safe-top: calc(env(safe-area-inset-top, 0px) + 20px);
+  }
+}
+
 html,
 body {
   min-height: 100%;

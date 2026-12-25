@@ -5,7 +5,7 @@
   top: 0;
   left: 0;
   right: 0;
-  height: calc(138px + env(safe-area-inset-top));
+  height: calc(138px + var(--safe-top));
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
