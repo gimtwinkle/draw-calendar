@@ -31,6 +31,8 @@ import { dragged, periodBg, weekSegments, type Period } from "../lib/period";
 import { useRangeDrag } from "../lib/rangeDrag";
 import ThemeSheet from "./ThemeSheet";
 import ImageSheet from "./ImageSheet";
+import InstallSheet from "./InstallSheet";
+import { useIsApp } from "../lib/install";
 import { DayDecor, Scene } from "./YearEndDecor";
 import css from "./MonthView.module.css";
 
@@ -75,6 +77,8 @@ export default function MonthView() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const isApp = useIsApp();
   const festive = !!useTheme().festive;
 
   // The month as an image (share, save, wallpaper): hold the title a moment, or pick it from the menu.
@@ -421,6 +425,28 @@ export default function MonthView() {
         >
           🎨
         </button>
+        {!isApp && (
+          <button
+            type="button"
+            className={`${css.iconBtn} ${css.wideOnly}`}
+            onClick={() => setInstallOpen(true)}
+            aria-label="앱으로 설치"
+            title="앱으로 설치"
+          >
+            {/* an arrow into a tray */}
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 16v2A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-2" />
+            </svg>
+          </button>
+        )}
         <button
           type="button"
           className={`${css.help} ${css.wideOnly}`}
@@ -484,6 +510,18 @@ export default function MonthView() {
               >
                 테마
               </button>
+              {!isApp && (
+                <button
+                  type="button"
+                  className={css.menuItem}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setInstallOpen(true);
+                  }}
+                >
+                  앱으로 설치
+                </button>
+              )}
               <button
                 type="button"
                 className={css.menuItem}
@@ -761,6 +799,7 @@ export default function MonthView() {
       <NameSetup />
       {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
       {themeOpen && <ThemeSheet onClose={() => setThemeOpen(false)} />}
+      {installOpen && <InstallSheet signedIn={acct.status === "ready"} onClose={() => setInstallOpen(false)} />}
       {imageOpen && (
         <ImageSheet
           month={{ year: y, month: mi, docs, periods, shifts, anns, today }}

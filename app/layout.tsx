@@ -6,7 +6,11 @@ export const metadata: Metadata = {
   title: "whatev",
   description: "타이핑과 펜슬로 함께 쓰는 한 달 스케줄러",
   appleWebApp: { capable: true, title: "whatev", statusBarStyle: "default" },
-  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }] },
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    // the home screen icon on iPad and iPhone; has to be named here, since `icons` replaces app/apple-icon.png's own tag
+    apple: "/apple-icon.png",
+  },
 };
 
 export const viewport: Viewport = {
