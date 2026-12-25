@@ -63,6 +63,8 @@ type PickerTarget =
 
 const DOUBLE_TAP_MS = 350;
 const ERASER_RADIUS = 16;
+/** How much of a new pressure reading counts (1: all of it, no easing). */
+const PRESSURE_EASE = 0.3;
 const SAVE_DELAY_MS = 400;
 /** 저장 next to the writing shows this long after you stop writing… */
 const FOLLOW_DELAY_MS = 700;
@@ -907,7 +909,11 @@ export default function DayView() {
     for (const ev of events.length ? events : [e.nativeEvent]) {
       const [x, y] = toPage(ev, box);
       if (cur.erase) eraseAt(x, y);
-      else cur.pts.push([x, y, cur.pen ? ev.pressure || 0.5 : 0.5]);
+      else {
+        // The pencil's pressure trembles (and is 0 now and then): eased, or the line's edges come out rough.
+        const was = cur.pts[cur.pts.length - 1][2];
+        cur.pts.push([x, y, cur.pen ? was + ((ev.pressure || was) - was) * PRESSURE_EASE : 0.5]);
+      }
     }
     if (!cur.erase) liveInk.current?.draw();
   };
@@ -959,9 +965,9 @@ export default function DayView() {
     if (isTap) lastInkTap.current = { t: now, x: e.clientX, y: e.clientY, strokeId: stroke.id };
   };
 
-  // The finished stroke is in the <svg> now: take it off the canvas in the same frame, so it never blinks.
+  // The finished stroke is in the <svg> now: off the canvas with it.
   useLayoutEffect(() => {
-    if (!penDown.current) liveInk.current?.clear();
+    if (!penDown.current) liveInk.current?.settle();
   }, [strokes]);
 
   // iOS Safari scrolls on stylus drags unless the touch itself is cancelled.
