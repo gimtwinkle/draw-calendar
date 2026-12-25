@@ -430,6 +430,7 @@ export default function MonthView() {
           <button
             type="button"
             className={`${css.iconBtn} ${css.wideOnly}`}
+            data-tut="install"
             onClick={() => setInstallOpen(true)}
             aria-label="앱으로 설치"
             title="앱으로 설치"
@@ -461,6 +462,7 @@ export default function MonthView() {
         <button
           type="button"
           className={`${css.help} ${css.phoneOnly}`}
+          data-tut="menu"
           onClick={() => setMenuOpen((o) => !o)}
           aria-label="더 보기"
           aria-expanded={menuOpen}
@@ -515,6 +517,7 @@ export default function MonthView() {
                 <button
                   type="button"
                   className={css.menuItem}
+                  data-tut="install-item"
                   onClick={() => {
                     setMenuOpen(false);
                     setInstallOpen(true);
@@ -796,11 +799,19 @@ export default function MonthView() {
           </div>
         </div>
       )}
-      <Tutorial page="month" overSheet={accountOpen || themeOpen || imageOpen || !!periodSheet || stamping} />
+      <Tutorial page="month" overSheet={accountOpen || themeOpen || imageOpen || installOpen || !!periodSheet || stamping} />
       <NameSetup />
       {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
       {themeOpen && <ThemeSheet onClose={() => setThemeOpen(false)} />}
-      {installOpen && <InstallSheet signedIn={acct.status === "ready"} onClose={() => setInstallOpen(false)} />}
+      {installOpen && (
+        <InstallSheet
+          signedIn={acct.status === "ready"}
+          onClose={() => {
+            setInstallOpen(false);
+            tutorialEvent("install-close");
+          }}
+        />
+      )}
       {imageOpen && (
         <ImageSheet
           month={{ year: y, month: mi, docs, periods, shifts, anns, today }}

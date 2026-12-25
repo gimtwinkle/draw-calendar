@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { account } from "./account";
 import { getPad, getPhone, getTouch } from "./device";
+import { runsAsApp } from "./install";
 import { keyboardUp } from "./viewport";
 
 /**
@@ -28,8 +29,8 @@ export interface Step {
   target?: string[];
   /** only on tablets / phones / touch screens */
   only?: "pad" | "phone" | "touch";
-  /** "server": signing in is possible here; "signedIn": signed in */
-  needs?: "server" | "signedIn";
+  /** "server": signing in is possible here; "signedIn": signed in; "browser": not the installed app */
+  needs?: "server" | "signedIn" | "browser";
 }
 
 export const STEPS: Step[] = [
@@ -95,7 +96,7 @@ export const STEPS: Step[] = [
     id: "ink",
     page: "day",
     title: "손글씨",
-    body: "펜슬로 페이지에 바로 써 보세요. 손가락으로 쓰려면 ‘손필기’를 켜요.",
+    body: "펜슬로 페이지에 바로 써 보세요. 손가락으로 쓰려면 ‘손필기’를, 다시 키보드로 쓰려면 ‘타이핑’을 눌러요.",
     wait: "ink",
     target: ["[data-tut=draw]"],
     only: "pad",
@@ -234,6 +235,20 @@ export const STEPS: Step[] = [
     button: "다음",
     needs: "server",
   },
+  // ---- on the home screen (after signing in: on iPads and iPhones the app starts with its own, empty storage) ----
+  {
+    id: "install",
+    page: "month",
+    title: "앱으로 설치",
+    body: "오른쪽 위 내려받기 아이콘을 눌러 보세요. 홈 화면에 앱으로 넣는 방법을 순서대로 알려 줘요. 앱으로 열면 주소창 없이 더 넓게 써요.",
+    phoneBody:
+      "오른쪽 위 ⋯을 누르고 ‘앱으로 설치’를 눌러 보세요. 홈 화면에 앱으로 넣는 방법을 순서대로 알려 줘요. 앱으로 열면 주소창 없이 더 넓게 써요.",
+    pcBody: "오른쪽 위 내려받기 아이콘을 눌러 보세요. 앱으로 설치하면 주소창 없는 창으로 바로 열려요.",
+    wait: "install-close",
+    button: "다음",
+    target: ["[data-tut=install-item]", "[data-tut=install]", "[data-tut=menu]"],
+    needs: "browser",
+  },
   {
     id: "done",
     page: "month",
@@ -253,6 +268,7 @@ export function applies(st: Step): boolean {
   const status = account().status;
   if (st.needs === "server" && status === "off") return false;
   if (st.needs === "signedIn" && status !== "ready") return false;
+  if (st.needs === "browser" && runsAsApp()) return false;
   return true;
 }
 

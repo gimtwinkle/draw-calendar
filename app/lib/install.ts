@@ -27,7 +27,8 @@ const watch = (f: () => void) => {
   return () => void subs.delete(f);
 };
 
-const runsAsApp = () =>
+/** Running as the installed app, or just installed. */
+export const runsAsApp = () =>
   installed ||
   window.matchMedia("(display-mode: standalone)").matches ||
   (navigator as Navigator & { standalone?: boolean }).standalone === true;
