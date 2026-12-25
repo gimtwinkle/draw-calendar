@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { account } from "./account";
 import { getPad, getPhone, getTouch } from "./device";
+import { keyboardUp } from "./viewport";
 
 /**
  * A hands-on tutorial: each step asks the user to actually do something, and moves
@@ -49,7 +50,8 @@ export const STEPS: Step[] = [
     id: "type",
     page: "day",
     title: "그냥 쓰기",
-    body: "버튼 없이 바로 써요. ‘3시 병원’처럼 한 줄 써 보세요.",
+    body: "버튼 없이 바로 써요. 빈 곳을 눌러 ‘3시 병원’처럼 한 줄 쓰고, 다 썼으면 키보드를 내려 주세요.",
+    pcBody: "버튼 없이 바로 써요. ‘3시 병원’처럼 한 줄 써 보세요.",
     wait: "typed",
   },
   {
@@ -106,7 +108,7 @@ export const STEPS: Step[] = [
     id: "swipe",
     page: "day",
     title: "다음 날로 넘기기",
-    body: "글씨가 없는 곳을 손가락으로 위로 쓱 밀어 보세요. 다음 날로 넘어가요. 아래로 밀면 전날로 돌아와요.",
+    body: "글씨가 없는 곳을 손가락으로 왼쪽으로 쓱 밀어 보세요. 다음 날로 넘어가요. 오른쪽으로 밀면 전날로 돌아와요.",
     wait: "swipe-day",
     only: "touch",
   },
@@ -310,6 +312,23 @@ export function nextStep() {
 export function tutorialEvent(name: string) {
   const s = get();
   if (!s.active || s.cheer || STEPS[s.i].wait !== name) return;
+  window.clearTimeout(cheerTimer);
+  // Typing goes on for a while after it first counts: wait for a pause.
+  if (name === "typed") cheerTimer = window.setTimeout(() => cheer(s.i), TYPING_PAUSE_MS);
+  else cheer(s.i);
+}
+
+const TYPING_PAUSE_MS = 1200;
+
+/** "잘했어요" for step `i`: once the keyboard is down and the whole page is back in view. */
+function cheer(i: number) {
+  const s = get();
+  if (!s.active || s.cheer || s.i !== i) return;
+  if (keyboardUp()) {
+    window.clearTimeout(cheerTimer);
+    cheerTimer = window.setTimeout(() => cheer(i), 200);
+    return;
+  }
   set({ ...s, cheer: true });
   window.clearTimeout(cheerTimer);
   cheerTimer = window.setTimeout(nextStep, 1100);
