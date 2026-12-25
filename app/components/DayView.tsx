@@ -5,7 +5,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { addDays, dayTitle, fromKey } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
@@ -47,6 +47,7 @@ import {
   trimEntry,
   type PlannerContext,
 } from "./editor/plannerExtensions";
+import { LiveInk } from "../lib/liveInk";
 import PencilGrain, { PENCIL_FILTER } from "./PencilGrain";
 import StylePicker from "./StylePicker";
 import Tutorial from "./Tutorial";
@@ -345,7 +346,11 @@ export default function DayView() {
   const canDraw = useIsPad();
   const coaching = useTutorial().active;
   const [fingerDraw, setFingerDraw] = useState(false);
-  const [live, setLive] = useState<{ pts: InkPoint[]; pen: boolean } | null>(null);
+  // the stroke being drawn (see LiveInk): never in React state, so drawing doesn't re-render the page
+  const liveCanvas = useRef<HTMLCanvasElement>(null);
+  const liveInk = useRef<LiveInk | null>(null);
+  /** the pencil is down: saving and placing 저장 wait, so they don't make the line stutter */
+  const penDown = useRef(false);
   const [undoCount, setUndoCount] = useState(0);
   const history = useRef<Stroke[][]>([]);
 
@@ -373,7 +378,11 @@ export default function DayView() {
     lastWrite.current = what;
     setFollow(null);
     window.clearTimeout(followTimer.current);
-    followTimer.current = window.setTimeout(() => placeFollowRef.current(), FOLLOW_DELAY_MS);
+    const place = () => {
+      if (penDown.current) followTimer.current = window.setTimeout(place, FOLLOW_DELAY_MS);
+      else placeFollowRef.current();
+    };
+    followTimer.current = window.setTimeout(place, FOLLOW_DELAY_MS);
   }, []);
   const [pageSize, setPageSize] = useState({ w: 1000, h: 1300 });
 
@@ -393,7 +402,11 @@ export default function DayView() {
 
   const persistSoon = useCallback(() => {
     window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => void persistNow(false), SAVE_DELAY_MS);
+    const run = () => {
+      if (penDown.current) saveTimer.current = window.setTimeout(run, SAVE_DELAY_MS);
+      else void persistNow(false);
+    };
+    saveTimer.current = window.setTimeout(run, SAVE_DELAY_MS);
   }, [persistNow]);
 
   // ---------- editor ----------
@@ -834,8 +847,10 @@ export default function DayView() {
     if (snap) setInk(snap);
   };
 
-  const toPage = (e: { clientX: number; clientY: number }): [number, number] => {
-    const r = pageRef.current!.getBoundingClientRect();
+  const toPage = (
+    e: { clientX: number; clientY: number },
+    r = pageRef.current!.getBoundingClientRect(),
+  ): [number, number] => {
     const k = 1000 / r.width;
     return [(e.clientX - r.left) * k, (e.clientY - r.top) * k];
   };
@@ -863,6 +878,7 @@ export default function DayView() {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     const [x, y] = toPage(e);
+    penDown.current = true;
     drawing.current = {
       id: e.pointerId,
       pts: [[x, y, isPen ? e.pressure || 0.5 : 0.5]],
@@ -877,7 +893,7 @@ export default function DayView() {
       pushHistory();
       eraseAt(x, y);
     } else {
-      setLive({ pts: drawing.current.pts.slice(), pen: isPen });
+      liveInk.current?.begin(drawing.current.pts, isPen, pen);
     }
   };
 
@@ -887,18 +903,20 @@ export default function DayView() {
     if (!cur && e.pointerType === "pen") stopTyping(editor);
     if (!cur || cur.id !== e.pointerId) return;
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
+    const box = pageRef.current!.getBoundingClientRect();
     for (const ev of events.length ? events : [e.nativeEvent]) {
-      const [x, y] = toPage(ev);
+      const [x, y] = toPage(ev, box);
       if (cur.erase) eraseAt(x, y);
       else cur.pts.push([x, y, cur.pen ? ev.pressure || 0.5 : 0.5]);
     }
-    if (!cur.erase) setLive({ pts: cur.pts.slice(), pen: cur.pen });
+    if (!cur.erase) liveInk.current?.draw();
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
     const cur = drawing.current;
     if (!cur || cur.id !== e.pointerId) return;
     drawing.current = null;
+    penDown.current = false;
     const now = tapClock();
     const isTap = now - cur.t < 300 && Math.hypot(e.clientX - cur.x, e.clientY - cur.y) < 10;
     const prevTap = lastInkTap.current;
@@ -910,7 +928,7 @@ export default function DayView() {
       Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 40
     ) {
       // Double tap → choose the pen. The first tap's dot (or sticker) is taken back.
-      setLive(null);
+      liveInk.current?.clear();
       if (cur.erase && !cur.erased) {
         history.current.pop();
         setUndoCount(history.current.length);
@@ -932,7 +950,6 @@ export default function DayView() {
       }
       return;
     }
-    setLive(null);
     const stroke: Stroke =
       isTap && penStyles.includes("sticker")
         ? { id: newId(), points: [cur.pts[0]], color: "#000", size: STAMP_SIZE, sticker: penSticker }
@@ -942,6 +959,11 @@ export default function DayView() {
     if (isTap) lastInkTap.current = { t: now, x: e.clientX, y: e.clientY, strokeId: stroke.id };
   };
 
+  // The finished stroke is in the <svg> now: take it off the canvas in the same frame, so it never blinks.
+  useLayoutEffect(() => {
+    if (!penDown.current) liveInk.current?.clear();
+  }, [strokes]);
+
   // iOS Safari scrolls on stylus drags unless the touch itself is cancelled.
   const fingerDrawRef = useRef(fingerDraw);
   useEffect(() => {
@@ -950,6 +972,8 @@ export default function DayView() {
   useEffect(() => {
     const el = pageRef.current;
     if (!el) return;
+    const ink = liveCanvas.current ? new LiveInk(liveCanvas.current, el) : null;
+    liveInk.current = ink;
     const block = (ev: TouchEvent) => {
       const stylus = Array.from(ev.touches).some(
         (t) => (t as Touch & { touchType?: string }).touchType === "stylus",
@@ -961,12 +985,16 @@ export default function DayView() {
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width > 0) setPageSize({ w: width, h: height });
+      // sized ahead, so the first stroke doesn't wait for it
+      if (width > 0 && getPad() && !penDown.current) ink?.fit();
     });
     ro.observe(el);
     return () => {
       el.removeEventListener("touchstart", block);
       el.removeEventListener("touchmove", block);
       ro.disconnect();
+      ink?.clear();
+      liveInk.current = null;
     };
   }, []);
 
@@ -1123,22 +1151,12 @@ export default function DayView() {
             {highlighters.map((s) => (
               <InkPath key={s.id} s={s} />
             ))}
-            {live && pen.highlighter && (
-              <path d={strokePath(live.pts, { ...pen, pen: live.pen }, false)} fill={pen.color} />
-            )}
           </g>
           {inks.map((s) => (
             <InkPath key={s.id} s={s} />
           ))}
-          {live && !pen.highlighter && (
-            <path
-              d={strokePath(live.pts, { ...pen, pen: live.pen }, false)}
-              fill={pen.color}
-              opacity={pen.pencil ? 0.75 : undefined}
-              filter={pen.pencil ? PENCIL_FILTER : undefined}
-            />
-          )}
         </svg>
+        <canvas ref={liveCanvas} className={css.liveInk} aria-hidden />
       </div>
 
       <div className={css.toolbar} data-ui>

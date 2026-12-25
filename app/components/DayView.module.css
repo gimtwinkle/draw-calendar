@@ -63,7 +63,11 @@
   left: 50%;
   bottom: calc(14px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
+  /* as wide as its buttons: with left: 50% alone it would stop at half the screen and wrap the labels */
+  width: max-content;
+  max-width: calc(100vw - 16px);
   display: flex;
+  align-items: center;
   gap: 4px;
   padding: 5px;
   border-radius: 16px;
@@ -87,6 +91,8 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
+  flex: none;
+  white-space: nowrap;
 }
 
 .tool:disabled {
@@ -138,6 +144,14 @@
   height: 100%;
   pointer-events: none;
   overflow: visible;
+}
+
+/* the stroke being drawn, over the visible part of the page (see lib/liveInk.ts) */
+.liveInk {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
 }
 
 .highlighters {
@@ -240,6 +254,9 @@
 
 .styleChip {
   gap: 6px;
+  /* the one that gives way (with …) when the row is too narrow */
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 46vw;
 }
 
