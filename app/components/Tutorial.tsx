@@ -4,18 +4,17 @@ import { useEffect, useState } from "react";
 import { getTouch, useIsPhone } from "../lib/device";
 import { useAccount, useIsShared } from "../lib/account";
 import { useMyName } from "../lib/me";
+import { useVisibleArea } from "../lib/viewport";
 import { STEPS, applies, nextStep, skipTutorial, tutorialEvent, useTutorial, type Page } from "../lib/tutorial";
 import css from "./Tutorial.module.css";
 import Logo from "./Logo";
 import TextSizePicker from "./TextSizePicker";
 
-type Rect = { x: number; y: number; w: number; h: number };
-
 /** The first of these selectors that finds something visible. */
-function findTarget(selectors: string[]): DOMRect | null {
+function findTarget(selectors: string[]): HTMLElement | null {
   for (const sel of selectors) {
-    const r = document.querySelector(sel)?.getBoundingClientRect();
-    if (r && r.width > 0) return r;
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el && el.getBoundingClientRect().width > 0) return el;
   }
   return null;
 }
@@ -33,7 +32,9 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
   const askingName = useIsShared() && name === null;
   const step = t.active && name !== undefined && !askingName ? STEPS[t.i] : null;
   const here = step?.page === page;
-  const [ring, setRing] = useState<Rect | null>(null);
+  /** what the step points at is in the lower half of the screen */
+  const [low, setLow] = useState(false);
+  useVisibleArea();
 
   useEffect(() => {
     tutorialEvent(`enter-${page}`);
@@ -45,23 +46,28 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
     if (waitLogin && acct.status === "ready") tutorialEvent("signed-in");
   }, [waitLogin, acct.status]);
 
-  // Keep a ring around whatever the step points at.
+  // A ring on whatever the step points at. The element wears it itself ([data-coach] in globals.css), so the
+  // two can't come apart when the keyboard opens or closes, or the page scrolls.
   const target = here && !t.cheer ? step?.target?.join("|") : undefined;
   useEffect(() => {
     if (!target) return;
+    let on: HTMLElement | null = null;
     const tick = () => {
-      const r = findTarget(target.split("|"));
-      setRing((old) => {
-        if (!r) return null;
-        if (old && old.x === r.x && old.y === r.y && old.w === r.width && old.h === r.height) return old;
-        return { x: r.x, y: r.y, w: r.width, h: r.height };
-      });
+      const el = findTarget(target.split("|"));
+      if (el !== on) {
+        on?.removeAttribute("data-coach");
+        el?.setAttribute("data-coach", "");
+        on = el;
+      }
+      const r = el?.getBoundingClientRect();
+      setLow(!!r && r.y + r.height / 2 > window.innerHeight / 2);
     };
     tick();
-    const id = window.setInterval(tick, 250);
+    const id = window.setInterval(tick, 150);
     return () => {
       window.clearInterval(id);
-      setRing(null);
+      on?.removeAttribute("data-coach");
+      setLow(false);
     };
   }, [target]);
 
@@ -88,19 +94,12 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
         : css.top
       : overSheet
         ? css.topmost
-        : ring && ring.y + ring.h / 2 > window.innerHeight / 2
+        : low
           ? css.top
           : css.bottom;
 
   return (
     <>
-      {ring && target && (
-        <div
-          className={css.ring}
-          style={{ left: ring.x - 5, top: ring.y - 5, width: ring.w + 10, height: ring.h + 10 }}
-          aria-hidden
-        />
-      )}
       {welcome && here && <div className={css.dim} aria-hidden />}
       <div className={`${css.card} ${place} ${welcome ? css.center : ""}`} role="status" aria-live="polite" data-ui>
         {/* Done: the quest stays where it was, dimmed, with "잘했어요" on top of it. */}

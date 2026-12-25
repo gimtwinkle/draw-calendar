@@ -70,7 +70,7 @@ export default function InkThumb({ strokes }: { strokes: Stroke[] }) {
 
   if (fit?.label) {
     return (
-      <div ref={boxRef} className={css.inkLabel}>
+      <div ref={boxRef} className={css.inkLabel} data-ink>
         ✎ 손글씨 있음
       </div>
     );
@@ -106,6 +106,7 @@ export default function InkThumb({ strokes }: { strokes: Stroke[] }) {
   return (
     <div
       ref={boxRef}
+      data-ink
       className={`${css.inkThumb} ${fit?.cutRight ? css.cutRight : ""} ${fit?.cutBottom ? css.cutBottom : ""}`}
       aria-label="손글씨"
     >

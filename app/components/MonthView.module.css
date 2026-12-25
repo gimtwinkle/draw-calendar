@@ -597,9 +597,29 @@
     margin-left: 0;
   }
 
-  /* one line per entry, as much as the cell's width shows */
+  /* about as big as the day number, wrapping anywhere to fill the cell (CellWords cuts it between lines) */
+  .keywords {
+    flex-shrink: 0;
+    font-size: 12px;
+    line-height: 15px;
+    letter-spacing: -0.03em;
+  }
   .keywords li {
+    white-space: normal;
+    word-break: break-all;
+    overflow-wrap: anywhere;
     text-overflow: clip;
+  }
+  .keywords li + li {
+    margin-top: 2px;
+  }
+  :global(html[data-size="large"]) .keywords {
+    font-size: 15px;
+    line-height: 18px;
+  }
+  :global(html[data-size="xlarge"]) .keywords {
+    font-size: 17px;
+    line-height: 20px;
   }
 }
 
@@ -1051,7 +1071,6 @@
   font-size: 16px;
   line-height: 22px;
 }
-:global(html[data-size="large"]) .keywords,
 :global(html[data-size="large"]) .inkLabel {
   font-size: 12.5px;
 }
@@ -1110,7 +1129,6 @@
   font-size: 19px;
   line-height: 26px;
 }
-:global(html[data-size="xlarge"]) .keywords,
 :global(html[data-size="xlarge"]) .inkLabel {
   font-size: 14.5px;
 }
