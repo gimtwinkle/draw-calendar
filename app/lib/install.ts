@@ -1,0 +1,63 @@
+import { useSyncExternalStore } from "react";
+
+/** Installing whatev as an app (home screen, dock, taskbar). */
+
+/** Chrome, Edge and Android browsers offer their own install window through this event. */
+type InstallPrompt = Event & { prompt: () => Promise<{ outcome: "accepted" | "dismissed" }> };
+
+let offer: InstallPrompt | null = null;
+let installed = false;
+const subs = new Set<() => void>();
+const tell = () => subs.forEach((f) => f());
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault(); // shown when 설치 is tapped, not on its own
+    offer = e as InstallPrompt;
+    tell();
+  });
+  window.addEventListener("appinstalled", () => {
+    offer = null;
+    installed = true;
+    tell();
+  });
+}
+const watch = (f: () => void) => {
+  subs.add(f);
+  return () => void subs.delete(f);
+};
+
+const runsAsApp = () =>
+  installed ||
+  window.matchMedia("(display-mode: standalone)").matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+/** Already the installed app (or just installed): nothing to offer. */
+export const useIsApp = () => useSyncExternalStore(watch, runsAsApp, () => true);
+
+/** The browser can show its own install window right now. */
+export const useCanPrompt = () => useSyncExternalStore(watch, () => offer !== null, () => false);
+
+export async function promptInstall(): Promise<boolean> {
+  const o = offer;
+  if (!o) return false;
+  offer = null; // it works only once
+  const { outcome } = await o.prompt();
+  tell();
+  return outcome === "accepted";
+}
+
+export type InstallOn = "inapp" | "ipad" | "iphone" | "android" | "mac-safari" | "desktop";
+
+/** Which way of installing to explain here. */
+export function installOn(): InstallOn {
+  const ua = navigator.userAgent;
+  // browsers inside other apps can't install anything
+  if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(ua)) return "inapp";
+  if (/iPhone|iPod/.test(ua)) return "iphone";
+  // iPadOS Safari introduces itself as a Mac, but Macs have no touch screen.
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "ipad";
+  if (/Android/.test(ua)) return "android";
+  if (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua)) return "mac-safari";
+  return "desktop";
+}
