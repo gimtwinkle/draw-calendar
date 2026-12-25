@@ -68,6 +68,8 @@ const TOUCH_DOUBLE_TAP_MS = 480;
 const TOUCH_SLOP = 48;
 /** a selection the first of two taps just took away still counts for this long */
 const LOST_SELECTION_MS = 900;
+/** a pencil near the page doesn't end typing this soon after a key or a tap: it's just being held */
+const HOVER_WAIT_MS = 2500;
 const ERASER_RADIUS = 16;
 /** How much of a new pressure reading counts (1: all of it, no easing). */
 const PRESSURE_EASE = 0.3;
@@ -383,6 +385,9 @@ export default function DayView() {
   const [penSticker, setPenSticker] = useState("⭐");
 
   const [eraser, setEraser] = useState(false);
+  /** the caret is on the page (타이핑 is lit) */
+  const [typing, setTyping] = useState(false);
+  const typedAt = useRef(-Infinity);
   const canDraw = useIsPad();
   const coaching = useTutorial().active;
   const [fingerDraw, setFingerDraw] = useState(false);
@@ -480,6 +485,7 @@ export default function DayView() {
       entriesRef.current = docToEntries(ed.state.doc);
       if (transaction.getMeta(REMOTE)) return; // someone else's change: nothing to send back
       if (!transaction.getMeta(ALLOW_FOREIGN)) {
+        typedAt.current = performance.now();
         dirtyRef.current = true;
         setDirty(true);
         scheduleFollow("text");
@@ -497,10 +503,15 @@ export default function DayView() {
     // Done typing: see focusView. A moment later, so the last typed letters are read first;
     // still the active element (another app in front) means the typing goes on.
     onBlur: ({ editor: ed }) => {
-      if (!getPad()) return;
       window.setTimeout(() => {
-        if (!ed.isDestroyed && document.activeElement !== ed.view.dom) ed.setEditable(false, false);
+        if (ed.isDestroyed || document.activeElement === ed.view.dom) return;
+        setTyping(false);
+        if (getPad()) ed.setEditable(false, false);
       });
+    },
+    onFocus: () => {
+      typedAt.current = performance.now();
+      setTyping(true);
     },
   });
   useEffect(() => {
@@ -742,7 +753,8 @@ export default function DayView() {
       }
       const a = document.activeElement as HTMLElement | null;
       if (a && (a.isContentEditable || a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+      // (229: a Korean keyboard, already putting a letter together)
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.key.length !== 1 && e.keyCode !== 229)) return;
       if (editor) focusNow(editor, "end");
     };
     window.addEventListener("keydown", onKey);
@@ -801,8 +813,8 @@ export default function DayView() {
     lastTap.current = { t: now, x: e.clientX, y: e.clientY, sel: downSel.current };
     // Tapping the blank page below the text keeps writing at the end.
     if (!(e.target as HTMLElement).closest(".ProseMirror")) focusNow(editor, "end");
-    // Not editable until now (tablets), so the browser didn't put the caret there itself.
-    else if (!editor.isEditable) focusNow(editor, editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? "end");
+    // Not editable until this tap (tablets): in case the browser didn't put the caret there itself.
+    else if (!editor.isEditable || !editor.view.hasFocus()) focusNow(editor, editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? "end");
   };
 
   // Two taps of a finger. Told from the touches themselves: phones keep clicks to themselves around selected
@@ -880,6 +892,13 @@ export default function DayView() {
     const pick =
       down.sel && onSelection(down.sel, x, y) ? down.sel : (wordAt(editor, at, x, y) ?? { from: at, to: at });
     firstTap.current = { t: now, x, y, pick };
+    // Tablets: editable before the tap turns into a click, so the browser opens the keyboard by itself.
+    if (!editor.isEditable) {
+      editor.setEditable(true, false);
+      window.setTimeout(() => {
+        if (!editor.isDestroyed && getPad() && !editor.view.hasFocus()) editor.setEditable(false, false);
+      }, 700);
+    }
   };
   const touchTap = useRef({ start: touchStart, end: touchEnd });
   useEffect(() => {
@@ -1060,7 +1079,7 @@ export default function DayView() {
   const onPointerMove = (e: React.PointerEvent) => {
     const cur = drawing.current;
     // a pencil hovering over the page (newer iPads) is about to draw
-    if (!cur && e.pointerType === "pen") stopTyping(editor);
+    if (!cur && e.pointerType === "pen" && performance.now() - typedAt.current > HOVER_WAIT_MS) stopTyping(editor);
     if (!cur || cur.id !== e.pointerId) return;
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
     const box = pageRef.current!.getBoundingClientRect();
@@ -1376,6 +1395,23 @@ export default function DayView() {
         <>
         <button
           type="button"
+          className={`${css.tool} ${typing ? css.on : ""}`}
+          // keep the caret where it is until the click decides
+          onPointerDown={(ev) => ev.preventDefault()}
+          onClick={() => {
+            if (!editor) return;
+            if (editor.view.hasFocus()) return stopTyping(editor);
+            setFingerDraw(false); // or the next tap would draw instead of moving the caret
+            setEraser(false);
+            focusNow(editor, "end");
+          }}
+          aria-pressed={typing}
+          title="키보드로 쓰기 (빈 곳을 손가락으로 눌러도 돼요)"
+        >
+          ⌨︎<span className={css.toolLabel}>타이핑</span>
+        </button>
+        <button
+          type="button"
           className={css.tool}
           onClick={() => setPicker({ kind: "pen" })}
           aria-label="펜 스타일"
@@ -1391,7 +1427,10 @@ export default function DayView() {
           type="button"
           className={`${css.tool} ${fingerDraw ? css.on : ""}`}
           data-tut="draw"
-          onClick={() => setFingerDraw((v) => !v)}
+          onClick={() => {
+            if (!fingerDraw) stopTyping(editor);
+            setFingerDraw((v) => !v);
+          }}
           aria-pressed={fingerDraw}
           title="손가락·마우스로 필기 (펜슬은 항상 필기)"
         >
