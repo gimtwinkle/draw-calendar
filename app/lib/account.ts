@@ -27,6 +27,12 @@ export interface AccountState {
   /** Sign-in methods the server has set up. */
   providers?: string[];
   error?: string;
+  /** Written on this device while signed out and not in the account: how many days (or other things). */
+  left?: number;
+  /** ask about `left` (until answered once) */
+  askLeft?: boolean;
+  /** back from Kakao/Google without being signed in */
+  loginFailed?: boolean;
 }
 
 interface MeResponse {
@@ -40,6 +46,7 @@ const LOCAL_ME = "draw-calendar:local-me";
 const ME = "draw-calendar:me";
 const NAME = "draw-calendar:name";
 const ACTIVE = "draw-calendar:calendar";
+const ASKED = "draw-calendar:left-asked";
 
 let state: AccountState = { status: "loading", calendars: [] };
 const SERVER: AccountState = { status: "off", calendars: [] };
@@ -112,6 +119,17 @@ function start() {
   started = true;
   // Coming back from a login link or Kakao/Google lands here with a fresh page,
   // so asking the server once is enough.
+  const url = new URL(window.location.href);
+  const failed = url.searchParams.get("error");
+  if (failed) {
+    ["error", "error_description"].forEach((p) => url.searchParams.delete(p));
+    window.history.replaceState(window.history.state, "", url);
+    state = {
+      ...state,
+      loginFailed: true,
+      error: failed === "access_denied" ? "로그인을 취소했어요." : `로그인하지 못했어요. 다시 해 보세요. (${failed})`,
+    };
+  }
   void refreshAccount();
 }
 
@@ -148,6 +166,8 @@ async function load() {
       calendars: [],
       calendarId: undefined,
       providers: me.providers,
+      left: 0,
+      askLeft: false,
     });
     return;
   }
@@ -191,11 +211,14 @@ async function load() {
       pendingName = null;
       await saveProfileName(n);
     }
+    const { uploadLocalData, countLocalLeft } = await import("./remote");
     if (first) {
-      const { uploadLocalData } = await import("./remote");
       await uploadLocalData(calendarId, user.id, localStorage.getItem(LOCAL_ME));
       set({}); // pages reload their data
     }
+    // The account already had a schedule (another device made it): this device's own pages are the user's call.
+    const left = await countLocalLeft();
+    set({ left, askLeft: left > 0 && !localStorage.getItem(ASKED) });
   } catch (e) {
     set({ status: "ready", userId: user.id, email, error: errText(e) });
   }
@@ -206,11 +229,36 @@ export function switchCalendar(id: string) {
   set({ calendarId: id });
 }
 
+// ---------- this device's own pages ----------
+
+/** Add what was written on this device while signed out to the open schedule. */
+export async function bringLocal(): Promise<void> {
+  const s = account();
+  const cal = activeCalendar();
+  if (!cal || !s.userId) throw new Error("로그인이 필요해요");
+  const { uploadLocalData } = await import("./remote");
+  await uploadLocalData(cal.id, s.userId, localStorage.getItem(LOCAL_ME));
+  set({ left: 0, askLeft: false });
+}
+
+/** Leave it on this device, and don't offer it again. */
+export async function leaveLocal(): Promise<void> {
+  const { leaveLocalData } = await import("./remote");
+  await leaveLocalData();
+  set({ left: 0, askLeft: false });
+}
+
+/** The account sheet that opened by itself was closed. */
+export function closeAsk() {
+  if (state.askLeft) localStorage.setItem(ASKED, "1");
+  if (state.askLeft || state.loginFailed) set({ askLeft: false, loginFailed: false, error: undefined });
+}
+
 // ---------- signing in ----------
 
 export async function signInWith(provider: "kakao" | "google", returnTo = window.location.href) {
   const { url } = await api<{ url: string }>("/auth/sign-in/social", {
-    body: { provider, callbackURL: pathOf(returnTo) },
+    body: { provider, callbackURL: pathOf(returnTo), errorCallbackURL: pathOf(returnTo) },
   });
   window.location.href = url;
 }
@@ -221,6 +269,7 @@ export async function sendLoginLink(email: string, returnTo = window.location.hr
 
 export async function signOut() {
   await api("/auth/sign-out", { body: {} });
+  localStorage.removeItem(ASKED);
   await refreshAccount();
 }
 

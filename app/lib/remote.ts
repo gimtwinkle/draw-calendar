@@ -1,4 +1,4 @@
-import { entries as idbEntries, createStore } from "idb-keyval";
+import { entries as idbEntries, createStore, update as idbUpdate } from "idb-keyval";
 import type { Anniversary } from "./anniversary";
 import type { Period } from "./period";
 import type { ShiftKind, Shifts } from "./shift";
@@ -276,39 +276,98 @@ export async function saveRemotePhoto(cal: string, day: string, photo: string | 
   await api(`/calendars/${cal}/photos/${day}`, { body: { photo } });
 }
 
-// ---------- first sign-in: bring this device's pages along ----------
+// ---------- signing in: bring this device's pages along ----------
 
-export async function uploadLocalData(cal: string, me: string, localId: string | null): Promise<void> {
+/** Ids of what was already brought to an account (or left behind on purpose), kept next to the pages. */
+const BROUGHT = "brought";
+
+interface LocalLeft {
+  days: Record<string, DayDoc>;
+  photos: Record<string, string>;
+  shifts: Shifts;
+  anniversaries: Anniversary[];
+  periods: Period[];
+  /** of all of the above */
+  ids: string[];
+}
+
+/** What was written on this device while signed out and never brought to an account. */
+async function localLeft(): Promise<LocalLeft> {
   const store = createStore("draw-calendar", "days");
   const all = await idbEntries<string, unknown>(store);
+  const done = new Set((all.find(([key]) => key === BROUGHT)?.[1] as string[] | undefined) ?? []);
+  const left: LocalLeft = { days: {}, photos: {}, shifts: {}, anniversaries: [], periods: [], ids: [] };
+  const fresh = (id: string) => !done.has(id) && left.ids.push(id) > 0;
   for (const [key, value] of all) {
-    if (key === "anniversaries") {
-      const list = (value as Anniversary[]).map((a) => ({ ...a, createdBy: me }));
-      if (list.length) await saveRemoteAnniversaries(cal, list);
-      continue;
+    if (key === "anniversaries") left.anniversaries = (value as Anniversary[]).filter((a) => fresh(a.id));
+    else if (key === "periods") left.periods = (value as Period[]).filter((p) => fresh(p.id));
+    else if (key === "shifts") {
+      for (const [day, kind] of Object.entries(value as Shifts)) if (fresh(`shift:${day}`)) left.shifts[day] = kind;
+    } else if (key.startsWith("photo:")) {
+      if (fresh(key)) left.photos[key.slice(6)] = value as string;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+      const doc = value as DayDoc;
+      const entries = doc.entries.filter((e) => fresh(e.id));
+      const strokes = doc.strokes.filter((s) => fresh(s.id));
+      if (entries.length || strokes.length) left.days[key] = { ...doc, entries, strokes };
     }
-    if (key.startsWith("photo:")) {
-      await saveRemotePhoto(cal, key.slice(6), value as string);
-      continue;
-    }
-    if (key === "shifts") {
-      await saveRemoteShifts(cal, value as Shifts);
-      continue;
-    }
-    if (key === "periods") {
-      const list = (value as Period[]).map((p) => ({ ...p, createdBy: me }));
-      if (list.length) await saveRemotePeriods(cal, [...(await loadRemotePeriods(cal)), ...list]);
-      continue;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
-    const doc = value as DayDoc;
-    // Lines written on this device become the account's; others' test lines too
-    // (there is no such person on the server).
-    const entries = doc.entries.map((e) => ({
-      ...e,
-      authorId: me,
-      struckBy: e.struckBy && (e.struckBy === localId || e.struckBy !== e.authorId) ? me : undefined,
-    }));
-    await syncRemoteDay(cal, key, { ...doc, entries }, me);
   }
+  return left;
+}
+
+/** How many days (or, without any, other things) are left on this device. */
+export async function countLocalLeft(): Promise<number> {
+  const l = await localLeft();
+  const days = new Set([...Object.keys(l.days), ...Object.keys(l.photos), ...Object.keys(l.shifts)]);
+  return days.size + l.anniversaries.length + l.periods.length;
+}
+
+/** Don't offer what's on this device now again. */
+export async function leaveLocalData(ids?: string[]): Promise<void> {
+  const store = createStore("draw-calendar", "days");
+  const more = ids ?? (await localLeft()).ids;
+  await idbUpdate<string[]>(BROUGHT, (old) => [...new Set([...(old ?? []), ...more])], store);
+}
+
+/** Add this device's pages to the schedule. Nothing already there is changed or replaced. */
+export async function uploadLocalData(cal: string, me: string, localId: string | null): Promise<void> {
+  const l = await localLeft();
+  const days = Object.keys(l.days);
+  for (let i = 0; i < days.length; i += 31) {
+    const part = days.slice(i, i + 31);
+    const there = await loadRemoteDays(cal, part);
+    for (const day of part) {
+      const old = there[day] ?? { entries: [], strokes: [], updatedAt: 0 };
+      const has = new Set([...old.entries, ...old.strokes].map((x) => x.id));
+      // Lines written on this device become the account's; others' test lines too
+      // (there is no such person on the server).
+      const entries = l.days[day].entries
+        .filter((e) => !has.has(e.id))
+        .map((e) => ({
+          ...e,
+          authorId: me,
+          struckBy: e.struckBy && (e.struckBy === localId || e.struckBy !== e.authorId) ? me : undefined,
+        }));
+      const strokes = l.days[day].strokes.filter((s) => !has.has(s.id));
+      await syncRemoteDay(cal, day, { ...old, entries: [...old.entries, ...entries], strokes: [...old.strokes, ...strokes] }, me);
+    }
+  }
+  for (const [day, photo] of Object.entries(l.photos)) {
+    if (!(await loadRemotePhoto(cal, day))) await saveRemotePhoto(cal, day, photo); // one per day: the one there stays
+  }
+  if (Object.keys(l.shifts).length) {
+    const there = await loadRemoteShifts(cal);
+    await saveRemoteShifts(cal, Object.fromEntries(Object.entries(l.shifts).filter(([day]) => !there[day])));
+  }
+  if (l.anniversaries.length) {
+    const there = await loadRemoteAnniversaries(cal);
+    const add = l.anniversaries.filter((a) => !there.some((b) => b.id === a.id)).map((a) => ({ ...a, createdBy: me }));
+    await saveRemoteAnniversaries(cal, [...there, ...add]);
+  }
+  if (l.periods.length) {
+    const there = await loadRemotePeriods(cal);
+    const add = l.periods.filter((p) => !there.some((q) => q.id === p.id)).map((p) => ({ ...p, createdBy: me }));
+    await saveRemotePeriods(cal, [...there, ...add]);
+  }
+  await leaveLocalData(l.ids);
 }

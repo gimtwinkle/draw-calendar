@@ -32,6 +32,8 @@ function makeAuth(env: Env) {
         kakao: {
           clientId: env.KAKAO_CLIENT_ID,
           clientSecret: env.KAKAO_CLIENT_SECRET ?? "",
+          // Ask only for what the Kakao app has switched on: asking for more (e.g. email) stops the login with an error.
+          disableDefaultScope: true,
           // Kakao gives an email only to business apps: without one, use a stand-in address.
           mapProfileToUser: (p: { id: number | string; kakao_account?: { email?: string } }) =>
             p.kakao_account?.email ? {} : { email: `kakao-${p.id}@users.kakao.invalid` },
@@ -50,8 +52,12 @@ function makeAuth(env: Env) {
   });
 }
 
+/** Login links can reach people: a mail service is set up, or this is development (they're printed). */
+export const canEmail = (env: Env) => !!(env.RESEND_API_KEY && env.EMAIL_FROM) || !!env.NEXT_DEV_URL;
+
 async function sendLoginEmail(env: Env, to: string, url: string) {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+    if (!env.NEXT_DEV_URL) throw new Error("email login isn't set up");
     // Development: no mail service set up, so the link goes to the terminal.
     console.log(`\n[로그인 링크] ${to}\n${url}\n`);
     return;

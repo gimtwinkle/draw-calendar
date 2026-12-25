@@ -489,8 +489,6 @@ export default function DayView() {
         dirtyRef.current = true;
         setDirty(true);
         scheduleFollow("text");
-        // a line with at least two words, e.g. "3시 병원"
-        if (/\S\s+\S/.test(ed.state.doc.textBetween(0, ed.state.doc.content.size, "\n"))) tutorialEvent("typed");
       }
       persistSoon();
     },
@@ -732,6 +730,7 @@ export default function DayView() {
     setDirty(false);
     editor.commands.blur();
     setSavedFlash(true);
+    if (tidy.length) tutorialEvent("wrote");
     tutorialEvent("saved");
     window.setTimeout(() => {
       setSavedFlash(false);
@@ -821,8 +820,23 @@ export default function DayView() {
   // text, and the keyboard opening after the first tap moves the words from under the second. So what is meant
   // (the dragged text, the word, or the blank spot) is settled at the first tap.
   const lostSel = useRef<{ from: number; to: number; doc: PMNode; until: number } | null>(null);
-  const touchDown = useRef<{ t: number; x: number; y: number; sel: { from: number; to: number } | null } | null>(null);
-  const firstTap = useRef<{ t: number; x: number; y: number; pick: { from: number; to: number } } | null>(null);
+  const touchDown = useRef<{
+    t: number;
+    x: number;
+    y: number;
+    moved: boolean;
+    sel: { from: number; to: number } | null;
+    /** the second of two taps: what the first one was on */
+    second: { from: number; to: number } | null;
+  } | null>(null);
+  const firstTap = useRef<{
+    t: number;
+    x: number;
+    y: number;
+    pick: { from: number; to: number };
+    /** what was selected already */
+    had: { from: number; to: number } | null;
+  } | null>(null);
 
   /** the text selected on the page right now, as the browser shows it */
   const shownSelection = (): { from: number; to: number } | null => {
@@ -866,7 +880,36 @@ export default function DayView() {
     const lost = lostSel.current;
     const kept = lost && lost.doc === editor.state.doc && tapClock() < lost.until ? lost : null;
     const sel = shownSelection() ?? (kept && { from: kept.from, to: kept.to });
-    touchDown.current = { t: tapClock(), x: t.clientX, y: t.clientY, sel };
+    const now = tapClock();
+    const [x, y] = [t.clientX, t.clientY];
+    const first = typedSinceTap.current ? null : firstTap.current;
+    const second =
+      first && now - first.t < TOUCH_DOUBLE_TAP_MS && Math.hypot(x - first.x, y - first.y) < TOUCH_SLOP
+        ? first.pick
+        : null;
+    // Settled as the finger lands: on a word, phones would take a second tap for selecting it, and never say it ended.
+    if (second && ev.cancelable) ev.preventDefault();
+    touchDown.current = { t: now, x, y, moved: false, sel, second };
+  };
+
+  const touchMove = (ev: TouchEvent) => {
+    const down = touchDown.current;
+    const t = ev.touches[0];
+    if (down && t && Math.hypot(t.clientX - down.x, t.clientY - down.y) > 12) down.moved = true;
+  };
+
+  /** The phone selected a word by itself (its own double tap): that's our double tap too. */
+  const wordTaken = () => {
+    const first = firstTap.current;
+    const down = touchDown.current;
+    if (!first || first.pick.from === first.pick.to || typedSinceTap.current) return;
+    if (tapClock() - first.t > TOUCH_DOUBLE_TAP_MS + 300) return;
+    if (down && (down.moved || tapClock() - down.t > 350)) return; // holding to select
+    const s = shownSelection();
+    if (!s || s.from >= first.pick.to || s.to <= first.pick.from) return;
+    if (first.had?.from === s.from && first.had.to === s.to) return; // it was selected before the tap
+    firstTap.current = touchDown.current = null;
+    openPickerFor(first.pick);
   };
 
   const touchEnd = (ev: TouchEvent) => {
@@ -876,22 +919,22 @@ export default function DayView() {
     if (!editor || !down || ev.touches.length) return;
     const now = tapClock();
     const { x, y } = down;
-    if (now - down.t > 350 || Math.hypot(t.clientX - x, t.clientY - y) > 12) {
+    // (a tap the phone took over ends as a touchcancel, and counts just the same)
+    if (now - down.t > 350 || down.moved || (t && Math.hypot(t.clientX - x, t.clientY - y) > 12)) {
       firstTap.current = null; // held or dragged
       return;
     }
-    const first = typedSinceTap.current ? null : firstTap.current;
     typedSinceTap.current = false;
-    if (first && now - first.t < TOUCH_DOUBLE_TAP_MS && Math.hypot(x - first.x, y - first.y) < TOUCH_SLOP) {
+    if (down.second) {
       firstTap.current = null;
       if (ev.cancelable) ev.preventDefault(); // no click, and no selecting a word on top of this
-      openPickerFor(first.pick);
+      openPickerFor(down.second);
       return;
     }
     const at = editor.view.posAtCoords({ left: x, top: y })?.pos ?? editor.state.selection.from;
     const pick =
       down.sel && onSelection(down.sel, x, y) ? down.sel : (wordAt(editor, at, x, y) ?? { from: at, to: at });
-    firstTap.current = { t: now, x, y, pick };
+    firstTap.current = { t: now, x, y, pick, had: down.sel };
     // Tablets: editable before the tap turns into a click, so the browser opens the keyboard by itself.
     if (!editor.isEditable) {
       editor.setEditable(true, false);
@@ -900,9 +943,9 @@ export default function DayView() {
       }, 700);
     }
   };
-  const touchTap = useRef({ start: touchStart, end: touchEnd });
+  const touchTap = useRef({ start: touchStart, move: touchMove, end: touchEnd, word: wordTaken });
   useEffect(() => {
-    touchTap.current = { start: touchStart, end: touchEnd };
+    touchTap.current = { start: touchStart, move: touchMove, end: touchEnd, word: wordTaken };
   });
 
   // Remember a dragged selection for a moment after it goes: the first tap on it takes it away.
@@ -912,6 +955,8 @@ export default function DayView() {
       const s = shownSelection();
       if (s) lostSel.current = { ...s, doc: editor.state.doc, until: Infinity };
       else if (lostSel.current?.until === Infinity) lostSel.current.until = tapClock() + LOST_SELECTION_MS;
+      if (s) touchTap.current.word();
+      else if (firstTap.current) firstTap.current.had = null;
     };
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);
@@ -1166,8 +1211,11 @@ export default function DayView() {
     el.addEventListener("touchmove", block, { passive: false });
     const tapStart = (ev: TouchEvent) => touchTap.current.start(ev);
     const tapEnd = (ev: TouchEvent) => touchTap.current.end(ev);
-    el.addEventListener("touchstart", tapStart, { passive: true });
+    const tapMove = (ev: TouchEvent) => touchTap.current.move(ev);
+    el.addEventListener("touchstart", tapStart, { passive: false });
+    el.addEventListener("touchmove", tapMove, { passive: true });
     el.addEventListener("touchend", tapEnd, { passive: false });
+    el.addEventListener("touchcancel", tapEnd);
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width > 0) setPageSize({ w: width, h: height });
@@ -1179,7 +1227,9 @@ export default function DayView() {
       el.removeEventListener("touchstart", block);
       el.removeEventListener("touchmove", block);
       el.removeEventListener("touchstart", tapStart);
+      el.removeEventListener("touchmove", tapMove);
       el.removeEventListener("touchend", tapEnd);
+      el.removeEventListener("touchcancel", tapEnd);
       ro.disconnect();
       ink?.clear();
       liveInk.current = null;

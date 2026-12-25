@@ -15,7 +15,7 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
 
-  /** Sends the email login links (resend.com). Without it the link is only printed in the server log. */
+  /** Sends the email login links (resend.com). Without it there is no email login (in development the link is printed in the terminal). */
   RESEND_API_KEY?: string;
   /** Sender address for login emails, e.g. "손글씨 스케줄러 <login@example.com>". */
   EMAIL_FROM?: string;

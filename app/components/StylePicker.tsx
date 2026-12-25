@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ColorKey, StyleKey } from "../lib/types";
 import {
   COLORS,
@@ -107,6 +107,8 @@ export default function StylePicker({
 }: Props) {
   // Why a style couldn't be added (two already, or 형광펜 with 색연필).
   const [alert, setAlert] = useState<string | null>(null);
+  /** something was pressed since this opened */
+  const pressed = useRef(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -196,7 +198,19 @@ export default function StylePicker({
 
   return (
     // Phones: a full-screen popup with 완료 pinned to the bottom. Wider screens: a sheet.
-    <div className={`${css.backdrop} ${css.fullBackdrop}`} onClick={onClose} data-nogesture>
+    <div
+      className={`${css.backdrop} ${css.fullBackdrop}`}
+      onClick={onClose}
+      onPointerDownCapture={() => (pressed.current = true)}
+      onClickCapture={(e) => {
+        // The second of the two taps that opened this can still land here as a click: not meant for a style.
+        // (detail 0: from a keyboard, no press before it)
+        if (pressed.current || e.detail === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      data-nogesture
+    >
       <div
         className={`${css.sheet} ${css.full}`}
         role="dialog"
