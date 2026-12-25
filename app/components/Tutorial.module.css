@@ -142,3 +142,32 @@
   justify-content: center;
   margin: 2px 0 10px;
 }
+
+/* ---------- while the keyboard is up (lib/viewport.ts) ---------- */
+.brief {
+  display: none;
+}
+
+:global(html[data-keyboard]) .card {
+  padding: 0 14px;
+  border-radius: 999px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none; /* taps go to the page under it */
+}
+:global(html[data-keyboard]) .full {
+  display: none;
+}
+:global(html[data-keyboard]) .brief {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+:global(html[data-keyboard]) .brief span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

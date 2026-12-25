@@ -17,6 +17,8 @@ export interface Step {
   body: string;
   /** body on phones, when it differs */
   phoneBody?: string;
+  /** in a few words, for the one line left of the card while the keyboard is up (else the title) */
+  brief?: string;
   /** body on computers (no touch screen), when it differs */
   pcBody?: string;
   /** the step ends when this happens; steps without one end with a button */
@@ -52,6 +54,7 @@ export const STEPS: Step[] = [
     title: "그냥 쓰기",
     body: "버튼 없이 바로 써요. 빈 곳을 눌러 ‘3시 병원’처럼 한 줄 쓰고, 다 썼으면 키보드를 내려 주세요.",
     pcBody: "버튼 없이 바로 써요. ‘3시 병원’처럼 한 줄 써 보세요.",
+    brief: "‘3시 병원’처럼 쓰고 키보드 내리기",
     wait: "typed",
   },
   {
@@ -84,6 +87,7 @@ export const STEPS: Step[] = [
       "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰면 오른쪽 아래에 ‘✓ 저장’이 떠요. 눌러 보세요. 시간순으로 정리돼요.",
     pcBody:
       "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰고 Ctrl+S(맥은 ⌘S)를 눌러 보세요. 저장되면서 시간순으로 정리돼요.",
+    brief: "‘새벽 5시 출발’ 쓰고 ✓ 저장 누르기",
     wait: "saved",
     target: ["[data-tut=save]"],
   },
@@ -135,6 +139,7 @@ export const STEPS: Step[] = [
     page: "month",
     title: "이름과 색",
     body: "‘겨울방학’처럼 이름을 쓰고 색을 고른 뒤 ‘기간 일정 넣기’를 눌러 보세요. 달력에 막대로 걸쳐 보여요.",
+    brief: "이름을 쓰고 ‘기간 일정 넣기’ 누르기",
     wait: "period-saved",
   },
   {

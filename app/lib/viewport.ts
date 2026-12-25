@@ -3,7 +3,7 @@ import { useEffect } from "react";
 /**
  * What is really visible while the on-screen keyboard is up. `position: fixed` doesn't know about the keyboard,
  * so these are kept on <html> for CSS: --vv-top (how far the visible part has moved down) and
- * --vv-end (where it ends: the keyboard's top edge, or the bottom of the screen).
+ * --vv-end (where it ends: the keyboard's top edge, or the bottom of the screen). [data-keyboard] while it is up.
  */
 let started = false;
 
@@ -40,13 +40,16 @@ function start() {
   // The keyboard slides, and iOS tells only once: look at every frame for as long as it may move.
   let until = 0;
   let raf = 0;
+  const mark = () => document.documentElement.toggleAttribute("data-keyboard", keyboardUp());
   const step = () => {
     put();
+    mark();
     raf = performance.now() < until ? requestAnimationFrame(step) : 0;
   };
   const follow = () => {
     put();
-    until = performance.now() + 700;
+    mark();
+    until = performance.now() + 1100; // past the moment keyboardUp() gives a closing keyboard
     raf ||= requestAnimationFrame(step);
   };
   vv.addEventListener("resize", follow);

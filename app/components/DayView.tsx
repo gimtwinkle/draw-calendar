@@ -47,7 +47,7 @@ import {
   trimEntry,
   type PlannerContext,
 } from "./editor/plannerExtensions";
-import { useVisibleArea } from "../lib/viewport";
+import { keyboardUp, useVisibleArea } from "../lib/viewport";
 import { LiveInk } from "../lib/liveInk";
 import PencilGrain, { PENCIL_FILTER } from "./PencilGrain";
 import StylePicker from "./StylePicker";
@@ -460,6 +460,14 @@ export default function DayView() {
     flashIds: () => flashRef.current,
   }));
 
+  // The line being typed never hides under the top bar (and the tutorial's line below it).
+  const showCaret = (ed: Editor) => {
+    if (!keyboardUp() || !ed.view.hasFocus()) return;
+    const top = ed.view.coordsAtPos(ed.state.selection.head).top;
+    const edge = (topRef.current?.getBoundingClientRect().bottom ?? 0) + 40;
+    if (top < edge && window.scrollY > 0) window.scrollBy(0, top - edge);
+  };
+
   const editor = useEditor({
     extensions: plannerExtensions(ctx),
     immediatelyRender: false,
@@ -482,8 +490,9 @@ export default function DayView() {
     },
     onTransaction: () => setTick((t) => t + 1),
     // moving the caret to another line with unsaved changes: 저장 moves along
-    onSelectionUpdate: () => {
+    onSelectionUpdate: ({ editor: ed }) => {
       if (dirtyRef.current) scheduleFollow("text");
+      showCaret(ed);
     },
     // Done typing: see focusView. A moment later, so the last typed letters are read first;
     // still the active element (another app in front) means the typing goes on.
