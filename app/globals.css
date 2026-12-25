@@ -147,3 +147,10 @@ html[data-theme="yearend"] {
   --gold: #d4af37;
   --pine: #2e5e45;
 }
+
+/* While a period or a run of days is dragged (lib/rangeDrag.ts), no text gets selected anywhere. */
+html[data-dragging] body,
+html[data-dragging] body * {
+  -webkit-user-select: none;
+  user-select: none;
+}

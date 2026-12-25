@@ -806,6 +806,14 @@
   -webkit-user-select: none;
 }
 
+/* holding or dragging never selects text here */
+.bar,
+.bar * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* the days being dragged across */
 .picked {
   background: var(--accent-soft);
@@ -892,6 +900,16 @@
 
 .gripEnd::after {
   right: 3px;
+}
+
+/* fingers: easier to see where to grab */
+@media (pointer: coarse) {
+  .grip::after {
+    width: 3px;
+    height: 9px;
+    margin-top: -4.5px;
+    background: rgba(54, 48, 45, 0.42);
+  }
 }
 
 /* carried on from the row above / on into the row below: open on that side */

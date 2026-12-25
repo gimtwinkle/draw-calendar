@@ -59,8 +59,8 @@ export interface Step {
   button?: string;
   /** what to point at: the first selector that finds something on screen */
   target?: string[];
-  /** only on tablets / phones / touch screens */
-  only?: "pad" | "phone" | "touch";
+  /** only on tablets / phones / touch screens / computers without one */
+  only?: "pad" | "phone" | "touch" | "pc";
   /** "server": signing in is possible here; "signedIn": signed in; "browser": not the installed app */
   needs?: "server" | "signedIn" | "browser";
 }
@@ -117,17 +117,18 @@ export const STEPS: Step[] = [
     guide: "use",
     page: "day",
     title: "단어만 바꾸기",
-    body: "이미 쓴 단어를 두 번 탭해 보세요. 그 단어만 바꿀 수 있어요. 드래그로 고른 뒤 두 번 탭하면 고른 만큼만 바뀌어요.",
+    body: "이미 쓴 단어를 두 번 클릭해 보세요. 그 단어만 바꿀 수 있어요. 드래그로 고른 뒤 두 번 클릭하면 고른 만큼만 바뀌어요.",
     wait: "picker-range",
+    only: "pc",
   },
   {
     id: "sort",
     guide: "use",
     page: "day",
     title: "시간순 정리",
-    body: "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰고 잠깐 멈추면 글씨 옆에 ‘✓ 저장’이 떠요. 눌러 보세요. 시간순으로 정리돼요.",
+    body: "빈 곳을 눌러 Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰고 잠깐 멈추면 글씨 옆에 ‘✓ 저장’이 떠요. 눌러 보세요. 시간순으로 정리돼요.",
     phoneBody:
-      "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰면 오른쪽 아래에 ‘✓ 저장’이 떠요. 눌러 보세요. 시간순으로 정리돼요.",
+      "빈 곳을 눌러 Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰면 오른쪽 아래에 ‘✓ 저장’이 떠요. 눌러 보세요. 시간순으로 정리돼요.",
     pcBody:
       "스타일을 고르고 완료한 뒤, Enter로 줄을 바꿔 ‘새벽 5시 출발’을 쓰고 Ctrl+S(맥은 ⌘S)를 눌러 보세요. 저장되면서 시간순으로 정리돼요.",
     brief: "‘새벽 5시 출발’ 쓰고 ✓ 저장 누르기",
@@ -365,6 +366,7 @@ export function applies(st: Step): boolean {
   if (st.only === "pad" && !getPad()) return false;
   if (st.only === "phone" && !getPhone()) return false;
   if (st.only === "touch" && !getTouch()) return false;
+  if (st.only === "pc" && getTouch()) return false;
   const status = account().status;
   if (st.needs === "server" && status === "off") return false;
   if (st.needs === "signedIn" && status !== "ready") return false;
@@ -421,15 +423,15 @@ function get(): TutorialState {
   } catch {}
   // First visit: start right away. Otherwise pick up where they left off.
   if (saved === "done") state = OFF;
-  else
-    state = {
-      active: true,
-      i: Math.max(
-        0,
-        STEPS.findIndex((st) => st.id === saved),
-      ),
-      cheer: false,
-    };
+  else {
+    let i = Math.max(
+      0,
+      STEPS.findIndex((st) => st.id === saved),
+    );
+    // Left off at a step this device doesn't get (any more).
+    if (STEPS[i].only && !applies(STEPS[i])) i = Math.max(0, nextIndex(i));
+    state = { active: true, i, cheer: false };
+  }
   return state;
 }
 

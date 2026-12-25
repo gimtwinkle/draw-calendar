@@ -8,6 +8,7 @@ const dayAt = (x: number, y: number) =>
   )?.dataset.date ?? null;
 
 const HOLD_MS = 380; // a finger holds still this long, then drags
+const END_HOLD_MS = 180; // on an end of a bar, less: dragging sideways starts right away there
 const SLOP = 10; // px a finger may wander while holding
 
 /** Which part of a period's bar was grabbed: the whole bar (move it) or one end (stretch it). */
@@ -21,6 +22,46 @@ export interface BarDrag {
   to: string;
 }
 
+/**
+ * The bar under a finger and which part of it. Bars are thinner than a fingertip, so one just beside counts too;
+ * of a bar's width up to a third on each side is its end. `x`,`y`: the point to go by from here on, in the middle of
+ * the end day, so stretching and shrinking both take half a day's width.
+ */
+function touchedBar(grid: Element, x: number, y: number): { id: string; grip: Grip; x: number; y: number } | null {
+  let best: { el: HTMLElement; r: DOMRect; off: number } | null = null;
+  for (const el of grid.querySelectorAll<HTMLElement>("[data-bar]")) {
+    const r = el.getBoundingClientRect();
+    const dx = Math.max(r.left - x, x - r.right, 0);
+    const dy = Math.max(r.top - y, y - r.bottom, 0);
+    if (dx > 14 || dy > 10) continue;
+    // past a side where the bar runs on from or into another row, there's no end to grab
+    if (x < r.left && !el.querySelector("[data-grip=start]")) continue;
+    if (x > r.right && !el.querySelector("[data-grip=end]")) continue;
+    const off = dx + dy * 2;
+    if (!best || off < best.off) best = { el, r, off };
+  }
+  if (!best) return null;
+  const { el, r } = best;
+  const id = el.dataset.bar!;
+  const reach = Math.min(30, r.width / 3);
+  const midY = r.top + r.height / 2;
+  const cell = (at: number) =>
+    document
+      .elementsFromPoint(at, midY)
+      .find((q) => q instanceof HTMLElement && q.dataset.date)
+      ?.getBoundingClientRect();
+  for (const [grip, near, at] of [
+    ["start", x - r.left < reach, r.left + 4],
+    ["end", r.right - x < reach, r.right - 4],
+  ] as const) {
+    if (!near || !el.querySelector(`[data-grip=${grip}]`)) continue;
+    const c = cell(at);
+    if (c) return { id, grip, x: c.left + c.width / 2, y: midY };
+  }
+  // beside the bar, and not at an end: that's the day, not the bar
+  return y >= r.top - 4 && y <= r.bottom + 4 ? { id, grip: "move", x, y } : null;
+}
+
 type Hold = {
   /** pick: drag out days for a new period; bar: move or stretch one */
   kind: "pick" | "bar";
@@ -29,6 +70,9 @@ type Hold = {
   grip?: Grip;
   x: number;
   y: number;
+  /** from the finger to the point that counts */
+  ox: number;
+  oy: number;
   on: boolean;
   mouse: boolean;
   timer: number;
@@ -37,7 +81,7 @@ type Hold = {
 /**
  * Dragging across the days: on empty days it picks a run of them (a new period schedule);
  * on a period's bar it moves the bar, and on either end of it, stretches or shrinks it.
- * A finger holds first (so it still scrolls and taps as usual); a mouse just drags.
+ * A finger holds first (so it still scrolls and taps as usual), except sideways on an end; a mouse just drags.
  * While dragging, the page doesn't scroll, and letting go doesn't open the day (or the bar).
  */
 export function useRangeDrag({
@@ -67,6 +111,7 @@ export function useRangeDrag({
   const follow = (el: EventTarget) => {
     const move = (e: Event) => {
       const t = (e as TouchEvent).touches[0];
+      if (t) early(t.clientX, t.clientY);
       if (!st.current?.on) return;
       if (e.cancelable) e.preventDefault();
       if (t) live.current?.moveTo(t.clientX, t.clientY);
@@ -111,10 +156,21 @@ export function useRangeDrag({
     setBar(null);
   };
 
+  /** A finger dragging an end of a bar sideways: no need to hold first. */
+  const early = (x: number, y: number) => {
+    const s = st.current;
+    if (!s || s.on || s.mouse || s.kind !== "bar" || s.grip === "move") return;
+    const dx = Math.abs(x - s.x);
+    if (dx < 5 || dx < Math.abs(y - s.y)) return;
+    window.clearTimeout(s.timer);
+    begin();
+  };
+
   const moveTo = (x: number, y: number) => {
     const s = st.current;
-    const d = dayAt(x, y);
-    if (!s?.on || !d) return;
+    if (!s?.on) return;
+    const d = dayAt(x + s.ox, y + s.oy);
+    if (!d) return;
     lastDay.current = d;
     if (s.kind === "pick") setRange((r) => (r && r.b !== d ? { a: r.a, b: d } : r));
     else setBar((b) => (b && b.to !== d ? { ...b, to: d } : b));
@@ -126,7 +182,7 @@ export function useRangeDrag({
     st.current = null;
     if (!s.on) return;
     still(false);
-    const b = dayAt(x, y) ?? lastDay.current ?? s.a;
+    const b = dayAt(x + s.ox, y + s.oy) ?? lastDay.current ?? s.a;
     setRange(null);
     setBar(null);
     endedAt.current = performance.now();
@@ -143,24 +199,32 @@ export function useRangeDrag({
   const handlers = {
     onPointerDown(e: PointerEvent) {
       if (e.button !== 0 || !e.isPrimary) return;
-      const a = dayAt(e.clientX, e.clientY);
-      if (!a) return;
-      const target = e.target as HTMLElement;
-      const barEl = target.closest<HTMLElement>("[data-bar]");
-      const grip = (target.closest<HTMLElement>("[data-grip]")?.dataset.grip as Grip | undefined) ?? "move";
       const mouse = e.pointerType === "mouse";
+      const target = e.target as HTMLElement;
+      const [x, y] = [e.clientX, e.clientY];
+      let hit: ReturnType<typeof touchedBar>;
+      if (mouse) {
+        const id = target.closest<HTMLElement>("[data-bar]")?.dataset.bar;
+        const grip = (target.closest<HTMLElement>("[data-grip]")?.dataset.grip as Grip | undefined) ?? "move";
+        hit = id ? { id, grip, x, y } : null;
+      } else hit = touchedBar(e.currentTarget as Element, x, y);
+      const a = dayAt(hit?.x ?? x, hit?.y ?? y);
+      if (!a) return;
       lastDay.current = a;
+      if (st.current) window.clearTimeout(st.current.timer);
       if (!mouse) follow(e.target);
       st.current = {
-        kind: barEl ? "bar" : "pick",
+        kind: hit ? "bar" : "pick",
         a,
-        id: barEl?.dataset.bar,
-        grip,
-        x: e.clientX,
-        y: e.clientY,
+        id: hit?.id,
+        grip: hit?.grip,
+        x,
+        y,
+        ox: hit ? hit.x - x : 0,
+        oy: hit ? hit.y - y : 0,
         on: false,
         mouse,
-        timer: mouse ? 0 : window.setTimeout(begin, HOLD_MS),
+        timer: mouse ? 0 : window.setTimeout(begin, hit && hit.grip !== "move" ? END_HOLD_MS : HOLD_MS),
       };
     },
     onPointerMove(e: PointerEvent) {
@@ -173,6 +237,8 @@ export function useRangeDrag({
           if (d && d !== s.a) begin();
           else return;
         } else {
+          early(e.clientX, e.clientY);
+          if (s.on) return;
           // moved before the hold: scrolling or swiping, not dragging
           if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > SLOP) stop();
           return;

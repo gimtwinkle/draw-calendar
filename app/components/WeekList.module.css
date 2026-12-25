@@ -9,6 +9,9 @@
 }
 
 .cell {
+  -webkit-touch-callout: none; /* holding a day selects no text */
+  -webkit-user-select: none;
+  user-select: none;
   min-width: 0;
   min-height: 0;
   display: flex;
