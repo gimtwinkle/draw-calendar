@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { addDays, dayTitle, fromKey } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
-import { getPad, getPhone, useIsPad, useIsTouch } from "../lib/device";
+import { getPad, getTouch, getPhone, useIsPad, useIsTouch } from "../lib/device";
 import { myId, myName, useMyName } from "../lib/me";
 import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
@@ -66,8 +66,6 @@ const DOUBLE_TAP_MS = 350;
 /** fingers are slower and less exact than a mouse or a pencil */
 const TOUCH_DOUBLE_TAP_MS = 480;
 const TOUCH_SLOP = 48;
-/** a selection the first of two taps just took away still counts for this long */
-const LOST_SELECTION_MS = 900;
 /** a pencil near the page doesn't end typing this soon after a key or a tap: it's just being held */
 const HOVER_WAIT_MS = 2500;
 const ERASER_RADIUS = 16;
@@ -802,7 +800,7 @@ export default function DayView() {
       // on blank space → choose the style for what you type next.
       const hit = editor.view.posAtCoords({ left: prev.x, top: prev.y })?.pos;
       const s = prev.sel;
-      if (s && s.from !== s.to && (hit === undefined || (hit >= s.from && hit <= s.to))) openPickerFor(s);
+      if (s && s.from !== s.to && hit !== undefined && hit >= s.from && hit <= s.to) openPickerFor(s);
       else {
         const at = hit ?? editor.state.selection.from;
         openPickerFor(wordAt(editor, at, prev.x, prev.y) ?? { from: at, to: at });
@@ -816,60 +814,18 @@ export default function DayView() {
     else if (!editor.isEditable || !editor.view.hasFocus()) focusNow(editor, editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? "end");
   };
 
-  // Two taps of a finger. Told from the touches themselves: phones keep clicks to themselves around selected
-  // text, and the keyboard opening after the first tap moves the words from under the second. So what is meant
-  // (the dragged text, the word, or the blank spot) is settled at the first tap.
-  const lostSel = useRef<{ from: number; to: number; doc: PMNode; until: number } | null>(null);
+  // Two taps of a finger on a blank spot. Told from the touches themselves: the keyboard opening after the first
+  // tap moves things from under the second, so what is meant is settled at the first tap.
+  // Words are left to the phone (two taps select them there): restyling a word is for the mouse.
   const touchDown = useRef<{
     t: number;
     x: number;
     y: number;
     moved: boolean;
-    sel: { from: number; to: number } | null;
-    /** the second of two taps: what the first one was on */
+    /** the second of two taps: where the first one was */
     second: { from: number; to: number } | null;
   } | null>(null);
-  const firstTap = useRef<{
-    t: number;
-    x: number;
-    y: number;
-    pick: { from: number; to: number };
-    /** what was selected already */
-    had: { from: number; to: number } | null;
-  } | null>(null);
-
-  /** the text selected on the page right now, as the browser shows it */
-  const shownSelection = (): { from: number; to: number } | null => {
-    if (!editor || editor.isDestroyed) return null;
-    const s = window.getSelection();
-    const dom = editor.view.dom;
-    if (!s || s.isCollapsed || !s.anchorNode || !s.focusNode) return null;
-    if (!dom.contains(s.anchorNode) || !dom.contains(s.focusNode)) return null;
-    try {
-      const a = editor.view.posAtDOM(s.anchorNode, s.anchorOffset);
-      const b = editor.view.posAtDOM(s.focusNode, s.focusOffset);
-      return a === b ? null : { from: Math.min(a, b), to: Math.max(a, b) };
-    } catch {
-      return null;
-    }
-  };
-
-  /** on the selected text, give or take a fingertip */
-  const onSelection = (sel: { from: number; to: number }, x: number, y: number) => {
-    if (!editor) return false;
-    try {
-      const a = editor.view.domAtPos(sel.from);
-      const b = editor.view.domAtPos(sel.to);
-      const r = document.createRange();
-      r.setStart(a.node, a.offset);
-      r.setEnd(b.node, b.offset);
-      return [...r.getClientRects()].some(
-        (q) => x > q.left - 16 && x < q.right + 16 && y > q.top - 12 && y < q.bottom + 12,
-      );
-    } catch {
-      return false;
-    }
-  };
+  const firstTap = useRef<{ t: number; x: number; y: number; pick: { from: number; to: number } } | null>(null);
 
   const touchStart = (ev: TouchEvent) => {
     const t = ev.touches[0];
@@ -877,9 +833,6 @@ export default function DayView() {
       touchDown.current = firstTap.current = null;
       return;
     }
-    const lost = lostSel.current;
-    const kept = lost && lost.doc === editor.state.doc && tapClock() < lost.until ? lost : null;
-    const sel = shownSelection() ?? (kept && { from: kept.from, to: kept.to });
     const now = tapClock();
     const [x, y] = [t.clientX, t.clientY];
     const first = typedSinceTap.current ? null : firstTap.current;
@@ -887,29 +840,15 @@ export default function DayView() {
       first && now - first.t < TOUCH_DOUBLE_TAP_MS && Math.hypot(x - first.x, y - first.y) < TOUCH_SLOP
         ? first.pick
         : null;
-    // Settled as the finger lands: on a word, phones would take a second tap for selecting it, and never say it ended.
+    // Settled as the finger lands, before the phone takes the second tap for something of its own.
     if (second && ev.cancelable) ev.preventDefault();
-    touchDown.current = { t: now, x, y, moved: false, sel, second };
+    touchDown.current = { t: now, x, y, moved: false, second };
   };
 
   const touchMove = (ev: TouchEvent) => {
     const down = touchDown.current;
     const t = ev.touches[0];
     if (down && t && Math.hypot(t.clientX - down.x, t.clientY - down.y) > 12) down.moved = true;
-  };
-
-  /** The phone selected a word by itself (its own double tap): that's our double tap too. */
-  const wordTaken = () => {
-    const first = firstTap.current;
-    const down = touchDown.current;
-    if (!first || first.pick.from === first.pick.to || typedSinceTap.current) return;
-    if (tapClock() - first.t > TOUCH_DOUBLE_TAP_MS + 300) return;
-    if (down && (down.moved || tapClock() - down.t > 350)) return; // holding to select
-    const s = shownSelection();
-    if (!s || s.from >= first.pick.to || s.to <= first.pick.from) return;
-    if (first.had?.from === s.from && first.had.to === s.to) return; // it was selected before the tap
-    firstTap.current = touchDown.current = null;
-    openPickerFor(first.pick);
   };
 
   const touchEnd = (ev: TouchEvent) => {
@@ -932,9 +871,10 @@ export default function DayView() {
       return;
     }
     const at = editor.view.posAtCoords({ left: x, top: y })?.pos ?? editor.state.selection.from;
-    const pick =
-      down.sel && onSelection(down.sel, x, y) ? down.sel : (wordAt(editor, at, x, y) ?? { from: at, to: at });
-    firstTap.current = { t: now, x, y, pick, had: down.sel };
+    const word = wordAt(editor, at, x, y);
+    // (someone else's line: its words count too, for the strikethrough)
+    const pick = !word || touchesForeign(editor.state, word.from, word.to, meRef.current) ? { from: at, to: at } : null;
+    firstTap.current = pick && { t: now, x, y, pick };
     // Tablets: editable before the tap turns into a click, so the browser opens the keyboard by itself.
     if (!editor.isEditable) {
       editor.setEditable(true, false);
@@ -943,25 +883,10 @@ export default function DayView() {
       }, 700);
     }
   };
-  const touchTap = useRef({ start: touchStart, move: touchMove, end: touchEnd, word: wordTaken });
+  const touchTap = useRef({ start: touchStart, move: touchMove, end: touchEnd });
   useEffect(() => {
-    touchTap.current = { start: touchStart, move: touchMove, end: touchEnd, word: wordTaken };
+    touchTap.current = { start: touchStart, move: touchMove, end: touchEnd };
   });
-
-  // Remember a dragged selection for a moment after it goes: the first tap on it takes it away.
-  useEffect(() => {
-    if (!editor) return;
-    const onChange = () => {
-      const s = shownSelection();
-      if (s) lostSel.current = { ...s, doc: editor.state.doc, until: Infinity };
-      else if (lostSel.current?.until === Infinity) lostSel.current.until = tapClock() + LOST_SELECTION_MS;
-      if (s) touchTap.current.word();
-      else if (firstTap.current) firstTap.current.had = null;
-    };
-    document.addEventListener("selectionchange", onChange);
-    return () => document.removeEventListener("selectionchange", onChange);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- shownSelection only reads the editor
-  }, [editor]);
 
   const closePicker = () => {
     const p = picker;
@@ -1544,7 +1469,11 @@ export default function DayView() {
       {picker?.kind === "current" && (
         <StylePicker
           title="앞으로 쓸 글씨 (최대 2개)"
-          subtitle="이미 쓴 글씨는 그대로예요. 단어를 두 번 탭하면 그 단어만, 드래그로 선택한 뒤 두 번 탭하면 선택한 만큼만 바뀌어요."
+          subtitle={
+            getTouch()
+              ? "이미 쓴 글씨는 그대로예요. 지금부터 쓰는 글씨만 바뀌어요."
+              : "이미 쓴 글씨는 그대로예요. 단어를 두 번 클릭하면 그 단어만, 드래그로 선택한 뒤 두 번 클릭하면 선택한 만큼만 바뀌어요."
+          }
           styles={current.styles}
           sticker={current.sticker}
           onChange={setCurrent}
