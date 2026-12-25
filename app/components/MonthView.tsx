@@ -13,7 +13,7 @@ import { SHIFTS, shiftOf, type ShiftKind, type Shifts } from "../lib/shift";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
 import { setSetting, useSetting } from "../lib/settings";
-import { useAccount } from "../lib/account";
+import { closeAsk, useAccount } from "../lib/account";
 import { watchCalendar } from "../lib/remote";
 import AccountSheet from "./AccountSheet";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
@@ -22,7 +22,7 @@ import CellWords from "./CellWords";
 import InkThumb from "./InkThumb";
 import NameSetup from "./NameSetup";
 import Tutorial from "./Tutorial";
-import { startTutorial, tutorialEvent } from "../lib/tutorial";
+import { openGuides, tutorialEvent } from "../lib/tutorial";
 import { textStyleClass } from "./textStyles";
 import { setLayout, useLayout, useTheme } from "../lib/theme";
 import WeekList from "./WeekList";
@@ -225,11 +225,8 @@ export default function MonthView() {
     };
   }, [source]);
 
-  // The tour walks through the month grid.
-  const tutorial = () => {
-    setLayout("grid");
-    startTutorial();
-  };
+  // Opens by itself when there's something to answer after signing in.
+  const sheetOpen = accountOpen || !!acct.askLeft || !!acct.loginFailed;
 
   return (
     <main className={`${css.wrap} ${festive ? css.xmas : ""}`}>
@@ -452,7 +449,7 @@ export default function MonthView() {
         <button
           type="button"
           className={`${css.help} ${css.wideOnly}`}
-          onClick={tutorial}
+          onClick={openGuides}
           aria-label="사용법 보기"
           title="사용법"
         >
@@ -482,17 +479,6 @@ export default function MonthView() {
                 />
                 <span className={css.track} aria-hidden />
               </label>
-              <button
-                type="button"
-                className={css.menuItem}
-                onClick={() => {
-                  setMenuOpen(false);
-                  setLayout("grid");
-                  setStamping(true);
-                }}
-              >
-                근무 입력
-              </button>
               <button
                 type="button"
                 className={css.menuItem}
@@ -531,7 +517,7 @@ export default function MonthView() {
                 className={css.menuItem}
                 onClick={() => {
                   setMenuOpen(false);
-                  tutorial();
+                  openGuides();
                 }}
               >
                 사용법 보기
@@ -799,9 +785,16 @@ export default function MonthView() {
           </div>
         </div>
       )}
-      <Tutorial page="month" overSheet={accountOpen || themeOpen || imageOpen || installOpen || !!periodSheet || stamping} />
+      <Tutorial page="month" overSheet={sheetOpen || themeOpen || imageOpen || installOpen || !!periodSheet || stamping} />
       <NameSetup />
-      {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
+      {sheetOpen && (
+        <AccountSheet
+          onClose={() => {
+            setAccountOpen(false);
+            closeAsk();
+          }}
+        />
+      )}
       {themeOpen && <ThemeSheet onClose={() => setThemeOpen(false)} />}
       {installOpen && (
         <InstallSheet

@@ -3,14 +3,17 @@
 import { useEffect, useState } from "react";
 import Logo from "./Logo";
 import {
+  bringLocal,
   createInviteLink,
   errText,
+  leaveLocal,
   sendLoginLink,
   signInWith,
   signOut,
   switchCalendar,
   useAccount,
 } from "../lib/account";
+import { installOn } from "../lib/install";
 import { authorColor, useMyName } from "../lib/me";
 import { tutorialEvent } from "../lib/tutorial";
 import NameSetup from "./NameSetup";
@@ -61,7 +64,9 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   };
 
   const cal = acct.calendars.find((c) => c.id === acct.calendarId);
-  const providers = ALLOWED.filter((p) => acct.providers?.includes(p) ?? true);
+  // Google doesn't let people sign in from a browser inside another app (KakaoTalk, Instagram …).
+  const inApp = acct.status === "signedOut" && installOn() === "inapp";
+  const providers = ALLOWED.filter((p) => (acct.providers?.includes(p) ?? true) && !(inApp && p === "google"));
 
   const body = (() => {
     if (acct.status === "off") {
@@ -79,8 +84,8 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
             <Logo size={36} />
           </div>
           <p className={picker.subtitle}>
-            계정을 연결하면 링크로 가족·친구를 초대해서 같은 스케줄을 함께 쓸 수 있어요. 이 기기에 쓴 내용은 처음
-            연결할 때 그대로 옮겨져요.
+            계정을 연결하면 폰·패드·컴퓨터 어디서든 같은 스케줄을 이어서 쓰고, 가족·친구를 초대해 함께 쓸 수도 있어요.
+            이 기기에 쓴 내용은 그대로 가져갈 수 있어요.
           </p>
           <div className={css.logins} data-tut="login">
             {providers.includes("kakao") && (
@@ -117,6 +122,9 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
                 </form>
               ))}
           </div>
+          {inApp && (
+            <p className={picker.subtitle}>Google로 로그인하려면 메뉴에서 ‘다른 브라우저로 열기’를 눌러 Safari나 Chrome으로 열어 주세요.</p>
+          )}
         </>
       );
     }
@@ -131,6 +139,32 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           )}
           <span className={css.email}>{acct.email ?? "로그인됨"}</span>
         </div>
+
+        {!!acct.left && cal && (
+          <section className={`${css.section} ${css.left}`}>
+            <h3>이 기기에만 있는 내용이 있어요</h3>
+            <p className={picker.subtitle}>
+              로그인하기 전에 이 기기에 쓴 내용({acct.left}개)을 ‘{cal.name}’에 합칠까요? 이미 있는 내용은 그대로 두고 더하기만
+              해요.{cal.members.length > 1 && " 함께 쓰는 사람에게도 보여요."}
+            </p>
+            <div className={css.leftRow}>
+              <button type="button" className={css.leave} disabled={busy} onClick={() => run(leaveLocal)}>
+                합치지 않기
+              </button>
+              <button type="button" className={css.bring} disabled={busy} onClick={() => run(bringLocal)}>
+                {busy ? "합치는 중…" : "합치기"}
+              </button>
+            </div>
+          </section>
+        )}
+
+        <section className={css.section}>
+          <h3>다른 기기에서 이어 쓰기</h3>
+          <p className={picker.subtitle}>
+            다른 폰·패드·컴퓨터에서 whatev를 열고 <b>지금과 같은 계정</b>으로 로그인하면 이 스케줄이 그대로 보여요. 한쪽에서
+            쓰면 다른 쪽에도 바로 나타나요.
+          </p>
+        </section>
 
         {acct.calendars.length > 1 && (
           <div className={css.calendars}>
@@ -153,7 +187,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
             <div className={css.members}>
               {cal.members.map((m) => (
                 <span key={m.userId} className={css.chip} style={{ background: authorColor(m.userId) }}>
-                  {m.name}
+                  {m.name === "?" && m.userId === acct.userId ? "나" : m.name}
                 </span>
               ))}
             </div>

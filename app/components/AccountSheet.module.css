@@ -156,3 +156,41 @@
   justify-content: center;
   margin: 2px 0 10px;
 }
+
+/* written on this device before signing in: bring it along? */
+.left {
+  padding: 12px 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 14px;
+}
+
+.leftRow {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.leftRow button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.leftRow button:disabled {
+  opacity: 0.5;
+}
+
+.leave {
+  background: transparent;
+  color: var(--ink);
+}
+
+.bring {
+  background: var(--accent);
+  color: #fff;
+}

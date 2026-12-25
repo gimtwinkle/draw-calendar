@@ -5,7 +5,19 @@ import { getTouch, useIsPhone } from "../lib/device";
 import { useAccount, useIsShared } from "../lib/account";
 import { useMyName } from "../lib/me";
 import { useVisibleArea } from "../lib/viewport";
-import { STEPS, applies, nextStep, skipTutorial, tutorialEvent, useTutorial, type Page } from "../lib/tutorial";
+import { setLayout } from "../lib/theme";
+import {
+  GUIDES,
+  STEPS,
+  countedSteps,
+  guidesToOffer,
+  nextStep,
+  skipTutorial,
+  startGuide,
+  tutorialEvent,
+  useTutorial,
+  type Page,
+} from "../lib/tutorial";
 import css from "./Tutorial.module.css";
 import Logo from "./Logo";
 import TextSizePicker from "./TextSizePicker";
@@ -71,10 +83,47 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
     };
   }, [target]);
 
+  if (t.menu && page === "month" && !askingName) {
+    const done = GUIDES.find((g) => g.id === t.menu?.done);
+    return (
+      <>
+        {!overSheet && <div className={css.dim} onClick={skipTutorial} aria-hidden />}
+        <div className={`${css.card} ${overSheet ? css.topmost : css.center}`} role="dialog" aria-label="사용법" data-ui>
+          <div className={css.head}>
+            <strong>{done ? "다 됐어요! 🎉" : "사용법"}</strong>
+          </div>
+          <p className={css.body}>
+            {done ? `${done.end} 더 볼 사용법을 골라 보세요.` : "어떤 사용법을 볼까요?"}
+          </p>
+          <div className={css.guides}>
+            {guidesToOffer(t.menu.done).map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => {
+                  if (g.id === "use") setLayout("grid"); // it walks through the month grid
+                  startGuide(g.id);
+                }}
+              >
+                <b>{g.name}</b>
+                <span>{g.about}</span>
+              </button>
+            ))}
+          </div>
+          <p className={css.later}>{phone ? "오른쪽 위 ⋯의 ‘사용법 보기’" : "오른쪽 위 ?"}에서 언제든 다시 볼 수 있어요.</p>
+          <div className={css.actions}>
+            <button type="button" className={css.skip} onClick={skipTutorial}>
+              닫기
+            </button>
+          </div>
+        </div>
+      </>
+    );
+  }
   if (!step) return null;
 
   // Number only the steps this device and account get.
-  const shown = STEPS.map((st, i) => i).filter((i) => i > 0 && (i === t.i || applies(STEPS[i])));
+  const shown = countedSteps(step.guide);
   const total = shown.length;
   const num = shown.indexOf(t.i) + 1;
   const welcome = t.i === 0;
@@ -133,11 +182,9 @@ export default function Tutorial({ page, overSheet = false }: { page: Page; over
           {/* first start: how big the calendar's writing is */}
           {welcome && here && <TextSizePicker dark />}
           <div className={css.actions}>
-            {step.button !== "완료" && (
-              <button type="button" className={css.skip} onClick={skipTutorial}>
-                건너뛰기
-              </button>
-            )}
+            <button type="button" className={css.skip} onClick={skipTutorial}>
+              건너뛰기
+            </button>
             {step.button && here && (
               <button type="button" className={css.primary} onClick={nextStep}>
                 {step.button}

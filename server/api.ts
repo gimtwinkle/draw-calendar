@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { auth } from "./auth";
+import { auth, canEmail } from "./auth";
 import type { Env } from "./env";
 
 /**
@@ -87,7 +87,7 @@ const marks = (n: number) => Array(n).fill("?").join(",");
 app.get("/api/me", async (c) => {
   const user = await userOf(c);
   // Sign-in methods set up on this server (the app hides the others).
-  const providers = ["email", ...(c.env.KAKAO_CLIENT_ID ? ["kakao"] : []), ...(c.env.GOOGLE_CLIENT_ID ? ["google"] : [])];
+  const providers = [...(canEmail(c.env) ? ["email"] : []), ...(c.env.KAKAO_CLIENT_ID ? ["kakao"] : []), ...(c.env.GOOGLE_CLIENT_ID ? ["google"] : [])];
   if (!user) return c.json({ user: null, providers });
   const db = c.env.DB;
   const [profile, cals, members] = await db.batch<Record<string, unknown>>([
