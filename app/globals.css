@@ -80,6 +80,23 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* what the tutorial points at right now (see Tutorial.tsx) */
+[data-coach] {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  animation: coach 1.2s ease-in-out infinite;
+}
+/* above its neighbors, unless it already has a place */
+:where([data-coach]) {
+  z-index: 1;
+}
+@keyframes coach {
+  50% {
+    outline-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    outline-offset: 5px;
+  }
+}
+
 /* ---------- themes (see app/lib/theme.ts) ---------- */
 
 html[data-theme="blossom"] {

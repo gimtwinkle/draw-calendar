@@ -16,9 +16,9 @@ export const TEXT_SIZES: { id: TextSize; name: string; desc: string }[] = [
 
 /** The sizes in a month cell, for the picker's samples: [day number, writing] in px. */
 export const SAMPLE: Record<TextSize, { phone: [number, number]; wide: [number, number] }> = {
-  normal: { phone: [12, 10], wide: [14, 13] },
-  large: { phone: [16, 12.5], wide: [18, 15.5] },
-  xlarge: { phone: [19, 14.5], wide: [21, 17.5] },
+  normal: { phone: [12, 12], wide: [14, 13] },
+  large: { phone: [16, 15], wide: [18, 15.5] },
+  xlarge: { phone: [19, 17], wide: [21, 17.5] },
 };
 
 const listeners = new Set<() => void>();

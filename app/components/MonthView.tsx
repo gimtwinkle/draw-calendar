@@ -18,6 +18,7 @@ import { watchCalendar } from "../lib/remote";
 import AccountSheet from "./AccountSheet";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
 import type { DayDoc } from "../lib/types";
+import CellWords from "./CellWords";
 import InkThumb from "./InkThumb";
 import NameSetup from "./NameSetup";
 import Tutorial from "./Tutorial";
@@ -676,7 +677,7 @@ export default function MonthView() {
                             {a.title}
                           </span>
                         ))}
-                        <ul className={css.keywords}>
+                        <CellWords ink={!!doc?.strokes.length}>
                           {sortKeepingFixes(doc?.entries ?? []).map((e) => {
                             const t = parseTime(e.text);
                             const k = styledKeyword(e);
@@ -705,7 +706,7 @@ export default function MonthView() {
                               </li>
                             );
                           })}
-                        </ul>
+                        </CellWords>
                         {doc && doc.strokes.length > 0 && <InkThumb strokes={doc.strokes} />}
                         {festive && !outside && <DayDecor date={d} />}
                         {shifts[d] && (

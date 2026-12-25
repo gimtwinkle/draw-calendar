@@ -47,6 +47,7 @@ import {
   trimEntry,
   type PlannerContext,
 } from "./editor/plannerExtensions";
+import { useVisibleArea } from "../lib/viewport";
 import { LiveInk } from "../lib/liveInk";
 import PencilGrain, { PENCIL_FILTER } from "./PencilGrain";
 import StylePicker from "./StylePicker";
@@ -62,18 +63,27 @@ type PickerTarget =
   | { kind: "locked"; id: string }; // someone else's line
 
 const DOUBLE_TAP_MS = 350;
+/** fingers are slower and less exact than a mouse or a pencil */
+const TOUCH_DOUBLE_TAP_MS = 480;
+const TOUCH_SLOP = 48;
+/** a selection the first of two taps just took away still counts for this long */
+const LOST_SELECTION_MS = 900;
 const ERASER_RADIUS = 16;
 /** How much of a new pressure reading counts (1: all of it, no easing). */
 const PRESSURE_EASE = 0.3;
 const SAVE_DELAY_MS = 400;
 /** 저장 next to the writing shows this long after you stop writing… */
 const FOLLOW_DELAY_MS = 700;
+/** (longer after handwriting: it shows right where the next word would go) */
+const FOLLOW_INK_DELAY_MS = 1100;
 /** …and ignores taps for this long after it shows. */
 const FOLLOW_GUARD_MS = 400;
 /** its size, and the room kept between it and the words */
 const FOLLOW_W = 80;
 const FOLLOW_H = 34;
 const FOLLOW_GAP = 18;
+
+const isStylus = (t: Touch) => (t as Touch & { touchType?: string }).touchType === "stylus";
 
 /** Where a line's text ends on screen (an empty line: its start). */
 function lineEnd(el: Element): { right: number; mid: number; bottom: number } {
@@ -84,6 +94,34 @@ function lineEnd(el: Element): { right: number; mid: number; bottom: number } {
   const lastRect = rects[rects.length - 1];
   if (!lastRect) return { right: box.left, mid: box.top + box.height / 2, bottom: box.bottom };
   return { right: lastRect.right, mid: (lastRect.top + lastRect.bottom) / 2, bottom: Math.max(lastRect.bottom, box.bottom) };
+}
+
+/**
+ * Where the handwriting around the last stroke ends, in page units: its row, followed to the right over
+ * whatever comes close enough (`room`) that the button would cover it.
+ */
+function inkEnd(strokes: Stroke[], room: number): { right: number; mid: number; bottom: number } | null {
+  const boxes = strokes.map((s) => {
+    const half = s.size / 2;
+    let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of s.points) {
+      l = Math.min(l, x - half);
+      r = Math.max(r, x + half);
+      t = Math.min(t, y - half);
+      b = Math.max(b, y + half);
+    }
+    return { l, t, r, b };
+  });
+  const last = boxes[boxes.length - 1];
+  if (!last) return null;
+  const mid = (last.t + last.b) / 2;
+  // the button's own height at least, so a dot or a dash still finds its row
+  const top = Math.min(last.t, mid - room / 5);
+  const bottom = Math.max(last.b, mid + room / 5);
+  const row = boxes.filter((q) => q.b > top && q.t < bottom).sort((a, b) => a.l - b.l);
+  let right = last.r;
+  for (const q of row) if (q.l < right + room) right = Math.max(right, q.r);
+  return { right, mid, bottom: Math.max(...row.filter((q) => q.l < right).map((q) => q.b)) };
 }
 
 /** How far right a line's first row of text reaches. */
@@ -362,12 +400,13 @@ export default function DayView() {
 
   // ---------- 저장 that follows the writing ----------
   // Shows a moment after you stop writing, at the right edge in a free spot by the line you wrote
-  // (or under your last stroke), never on top of words, the top bar, the toolbar or the keyboard.
-  const [follow, setFollow] = useState<{ top: number; right: number } | null>(null);
+  // (or right after your handwriting), never on top of words, the top bar, the toolbar or the keyboard.
+  const [follow, setFollow] = useState<{ top: number | string; right: number } | null>(null);
   /** where 저장 was tapped, for a moment of "✓ 저장됨" there */
-  const [savedAt, setSavedAt] = useState<{ top: number; right: number } | null>(null);
+  const [savedAt, setSavedAt] = useState<{ top: number | string; right: number } | null>(null);
   // Computers save with ⌘/Ctrl+S, so the floating 저장 button is for touch screens only.
   const touch = useIsTouch();
+  useVisibleArea();
   const followNow = useRef(follow);
   useEffect(() => {
     followNow.current = follow;
@@ -384,7 +423,7 @@ export default function DayView() {
       if (penDown.current) followTimer.current = window.setTimeout(place, FOLLOW_DELAY_MS);
       else placeFollowRef.current();
     };
-    followTimer.current = window.setTimeout(place, FOLLOW_DELAY_MS);
+    followTimer.current = window.setTimeout(place, what === "ink" ? FOLLOW_INK_DELAY_MS : FOLLOW_DELAY_MS);
   }, []);
   const [pageSize, setPageSize] = useState({ w: 1000, h: 1300 });
 
@@ -462,22 +501,35 @@ export default function DayView() {
   const placeFollow = useCallback(() => {
     const page = pageRef.current;
     if (!page || !editor || editor.isDestroyed || !dirtyRef.current) return setFollow(null);
+    // moved, not new: a tap on it still counts right away
+    if (!followNow.current) followShownAt.current = performance.now();
     const vv = window.visualViewport;
     const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
     // Phones: always in the bottom-right corner of what shows (above the keyboard when it is open).
     if (getPhone()) {
-      setFollow({ top: Math.round(visibleBottom - 20 - FOLLOW_H), right: 16 });
-      followShownAt.current = performance.now();
+      // (in CSS, so it stays there by itself while the keyboard comes and goes: lib/viewport.ts)
+      setFollow((old) => old ?? { top: `calc(var(--vv-end, 100dvh) - ${20 + FOLLOW_H}px)`, right: 16 });
       return;
     }
     const pr = page.getBoundingClientRect();
     const edge = pr.right - 10; // the button's right edge
     let top: number;
-    const last = strokesRef.current[strokesRef.current.length - 1];
-    if (lastWrite.current === "ink" && last) {
-      // just under the last stroke
-      const k = pr.width / 1000;
-      top = pr.top + Math.max(...last.points.map((p) => p[1])) * k + 8;
+    let left = edge - FOLLOW_W;
+    const k = pr.width / 1000;
+    const ink = lastWrite.current === "ink" ? inkEnd(strokesRef.current, (FOLLOW_GAP + FOLLOW_W + 8) / k) : null;
+    if (ink) {
+      // right after the handwriting (and any typed words there); no room left in the row → under its end
+      top = pr.top + ink.mid * k - FOLLOW_H / 2;
+      let end = pr.left + ink.right * k;
+      for (const el of editor.view.dom.children) {
+        const box = el.getBoundingClientRect();
+        if (el.textContent && box.bottom > top && box.top < top + FOLLOW_H) end = Math.max(end, lineEnd(el).right);
+      }
+      if (end + FOLLOW_GAP + FOLLOW_W <= edge) left = end + FOLLOW_GAP;
+      else {
+        top = pr.top + ink.bottom * k + 8;
+        left = Math.max(pr.left + 8, Math.min(pr.left + ink.right * k, edge) - FOLLOW_W);
+      }
     } else {
       // A free spot by the line being written, so it never covers words:
       // the end of this line → the line below, if that one is short → under the last line.
@@ -504,9 +556,8 @@ export default function DayView() {
     const viewBottom = visibleBottom - 76; // above the toolbar / keyboard
     setFollow({
       top: Math.round(Math.min(Math.max(top, viewTop), viewBottom - FOLLOW_H)),
-      right: Math.round(window.innerWidth - edge),
+      right: Math.round(window.innerWidth - left - FOLLOW_W),
     });
-    followShownAt.current = performance.now();
   }, [editor]);
   useEffect(() => {
     placeFollowRef.current = placeFollow;
@@ -721,8 +772,9 @@ export default function DayView() {
       return;
     }
     const now = tapClock();
-    const prev = typedSinceTap.current ? null : lastTap.current;
-    typedSinceTap.current = false;
+    // fingers: two taps are told by their touches (touchTap), not by clicks
+    const prev = typedSinceTap.current || lastPointer.current === "touch" ? null : lastTap.current;
+    if (lastPointer.current !== "touch") typedSinceTap.current = false;
     if (prev && now - prev.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 40) {
       lastTap.current = null;
       // Double tap on dragged text → restyle exactly that selection;
@@ -743,6 +795,100 @@ export default function DayView() {
     // Not editable until now (tablets), so the browser didn't put the caret there itself.
     else if (!editor.isEditable) focusNow(editor, editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? "end");
   };
+
+  // Two taps of a finger. Told from the touches themselves: phones keep clicks to themselves around selected
+  // text, and the keyboard opening after the first tap moves the words from under the second. So what is meant
+  // (the dragged text, the word, or the blank spot) is settled at the first tap.
+  const lostSel = useRef<{ from: number; to: number; doc: PMNode; until: number } | null>(null);
+  const touchDown = useRef<{ t: number; x: number; y: number; sel: { from: number; to: number } | null } | null>(null);
+  const firstTap = useRef<{ t: number; x: number; y: number; pick: { from: number; to: number } } | null>(null);
+
+  /** the text selected on the page right now, as the browser shows it */
+  const shownSelection = (): { from: number; to: number } | null => {
+    if (!editor || editor.isDestroyed) return null;
+    const s = window.getSelection();
+    const dom = editor.view.dom;
+    if (!s || s.isCollapsed || !s.anchorNode || !s.focusNode) return null;
+    if (!dom.contains(s.anchorNode) || !dom.contains(s.focusNode)) return null;
+    try {
+      const a = editor.view.posAtDOM(s.anchorNode, s.anchorOffset);
+      const b = editor.view.posAtDOM(s.focusNode, s.focusOffset);
+      return a === b ? null : { from: Math.min(a, b), to: Math.max(a, b) };
+    } catch {
+      return null;
+    }
+  };
+
+  /** on the selected text, give or take a fingertip */
+  const onSelection = (sel: { from: number; to: number }, x: number, y: number) => {
+    if (!editor) return false;
+    try {
+      const a = editor.view.domAtPos(sel.from);
+      const b = editor.view.domAtPos(sel.to);
+      const r = document.createRange();
+      r.setStart(a.node, a.offset);
+      r.setEnd(b.node, b.offset);
+      return [...r.getClientRects()].some(
+        (q) => x > q.left - 16 && x < q.right + 16 && y > q.top - 12 && y < q.bottom + 12,
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const touchStart = (ev: TouchEvent) => {
+    const t = ev.touches[0];
+    if (!editor || ev.touches.length !== 1 || (canDraw && (fingerDraw || isStylus(t)))) {
+      touchDown.current = firstTap.current = null;
+      return;
+    }
+    const lost = lostSel.current;
+    const kept = lost && lost.doc === editor.state.doc && tapClock() < lost.until ? lost : null;
+    const sel = shownSelection() ?? (kept && { from: kept.from, to: kept.to });
+    touchDown.current = { t: tapClock(), x: t.clientX, y: t.clientY, sel };
+  };
+
+  const touchEnd = (ev: TouchEvent) => {
+    const down = touchDown.current;
+    touchDown.current = null;
+    const t = ev.changedTouches[0];
+    if (!editor || !down || ev.touches.length) return;
+    const now = tapClock();
+    const { x, y } = down;
+    if (now - down.t > 350 || Math.hypot(t.clientX - x, t.clientY - y) > 12) {
+      firstTap.current = null; // held or dragged
+      return;
+    }
+    const first = typedSinceTap.current ? null : firstTap.current;
+    typedSinceTap.current = false;
+    if (first && now - first.t < TOUCH_DOUBLE_TAP_MS && Math.hypot(x - first.x, y - first.y) < TOUCH_SLOP) {
+      firstTap.current = null;
+      if (ev.cancelable) ev.preventDefault(); // no click, and no selecting a word on top of this
+      openPickerFor(first.pick);
+      return;
+    }
+    const at = editor.view.posAtCoords({ left: x, top: y })?.pos ?? editor.state.selection.from;
+    const pick =
+      down.sel && onSelection(down.sel, x, y) ? down.sel : (wordAt(editor, at, x, y) ?? { from: at, to: at });
+    firstTap.current = { t: now, x, y, pick };
+  };
+  const touchTap = useRef({ start: touchStart, end: touchEnd });
+  useEffect(() => {
+    touchTap.current = { start: touchStart, end: touchEnd };
+  });
+
+  // Remember a dragged selection for a moment after it goes: the first tap on it takes it away.
+  useEffect(() => {
+    if (!editor) return;
+    const onChange = () => {
+      const s = shownSelection();
+      if (s) lostSel.current = { ...s, doc: editor.state.doc, until: Infinity };
+      else if (lostSel.current?.until === Infinity) lostSel.current.until = tapClock() + LOST_SELECTION_MS;
+    };
+    document.addEventListener("selectionchange", onChange);
+    return () => document.removeEventListener("selectionchange", onChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- shownSelection only reads the editor
+  }, [editor]);
 
   const closePicker = () => {
     const p = picker;
@@ -814,6 +960,8 @@ export default function DayView() {
   const drawing = useRef<{
     id: number;
     pts: InkPoint[];
+    /** when each point was drawn, in ms */
+    times: number[];
     pen: boolean;
     erase: boolean;
     erased: boolean;
@@ -884,6 +1032,7 @@ export default function DayView() {
     drawing.current = {
       id: e.pointerId,
       pts: [[x, y, isPen ? e.pressure || 0.5 : 0.5]],
+      times: [e.timeStamp],
       pen: isPen,
       erase: eraser,
       erased: false,
@@ -895,7 +1044,7 @@ export default function DayView() {
       pushHistory();
       eraseAt(x, y);
     } else {
-      liveInk.current?.begin(drawing.current.pts, isPen, pen);
+      liveInk.current?.begin(drawing.current.pts, drawing.current.times, isPen, pen);
     }
   };
 
@@ -913,6 +1062,7 @@ export default function DayView() {
         // The pencil's pressure trembles (and is 0 now and then): eased, or the line's edges come out rough.
         const was = cur.pts[cur.pts.length - 1][2];
         cur.pts.push([x, y, cur.pen ? was + ((ev.pressure || was) - was) * PRESSURE_EASE : 0.5]);
+        cur.times.push(ev.timeStamp);
       }
     }
     if (!cur.erase) liveInk.current?.draw();
@@ -981,13 +1131,15 @@ export default function DayView() {
     const ink = liveCanvas.current ? new LiveInk(liveCanvas.current, el) : null;
     liveInk.current = ink;
     const block = (ev: TouchEvent) => {
-      const stylus = Array.from(ev.touches).some(
-        (t) => (t as Touch & { touchType?: string }).touchType === "stylus",
-      );
+      const stylus = Array.from(ev.touches).some(isStylus);
       if (stylus || fingerDrawRef.current) ev.preventDefault();
     };
     el.addEventListener("touchstart", block, { passive: false });
     el.addEventListener("touchmove", block, { passive: false });
+    const tapStart = (ev: TouchEvent) => touchTap.current.start(ev);
+    const tapEnd = (ev: TouchEvent) => touchTap.current.end(ev);
+    el.addEventListener("touchstart", tapStart, { passive: true });
+    el.addEventListener("touchend", tapEnd, { passive: false });
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width > 0) setPageSize({ w: width, h: height });
@@ -998,6 +1150,8 @@ export default function DayView() {
     return () => {
       el.removeEventListener("touchstart", block);
       el.removeEventListener("touchmove", block);
+      el.removeEventListener("touchstart", tapStart);
+      el.removeEventListener("touchend", tapEnd);
       ro.disconnect();
       ink?.clear();
       liveInk.current = null;
