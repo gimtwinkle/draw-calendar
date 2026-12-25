@@ -7,6 +7,18 @@ import { useEffect } from "react";
  */
 let started = false;
 
+const heights = new Map<number, number>(); // the tallest the visible part has been, per screen width
+let low = false; // much shorter than that now
+let leftAt = -Infinity; // when a text field last lost the focus
+
+const typing = () => {
+  const a = document.activeElement as HTMLElement | null;
+  return !!a && (a.isContentEditable || a.tagName === "INPUT" || a.tagName === "TEXTAREA");
+};
+
+/** The on-screen keyboard is up, or still sliding down. */
+export const keyboardUp = () => low && (typing() || performance.now() - leftAt < 1000);
+
 function start() {
   const vv = window.visualViewport;
   if (started || !vv) return;
@@ -20,6 +32,10 @@ function start() {
     was = `${top} ${end}`;
     root.setProperty("--vv-top", `${top}px`);
     root.setProperty("--vv-end", `${end}px`);
+    const w = Math.round(vv.width);
+    const tallest = Math.max(heights.get(w) ?? 0, vv.height);
+    heights.set(w, tallest);
+    low = tallest - vv.height > 120;
   };
   // The keyboard slides, and iOS tells only once: look at every frame for as long as it may move.
   let until = 0;
@@ -37,7 +53,14 @@ function start() {
   vv.addEventListener("scroll", put);
   window.addEventListener("resize", follow);
   document.addEventListener("focusin", follow);
-  document.addEventListener("focusout", follow);
+  document.addEventListener("focusout", () => {
+    leftAt = performance.now();
+    follow();
+    // iOS sometimes leaves the page pushed up after the keyboard is gone, with its top out of sight
+    window.setTimeout(() => {
+      if (!typing() && vv.offsetTop > 0) window.scrollTo(window.scrollX, window.scrollY);
+    }, 800);
+  });
   put();
 }
 

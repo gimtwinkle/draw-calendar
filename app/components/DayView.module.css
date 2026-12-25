@@ -11,7 +11,7 @@
 /* header + anniversary row, pinned to the top */
 .top {
   position: sticky;
-  top: 0;
+  top: var(--vv-top, 0px); /* stays in sight when the keyboard pushes the page up */
   z-index: 10;
   flex: none;
   background: color-mix(in srgb, var(--paper) 88%, transparent);

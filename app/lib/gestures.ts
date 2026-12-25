@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { keyboardUp } from "./viewport";
 
 /**
  * Finger gestures for moving around the calendar.
@@ -8,6 +9,8 @@ import { useEffect, useRef } from "react";
  * Only fingers count: the Apple Pencil draws, it never navigates.
  * Nothing happens while a sheet or picker is open (anything marked `data-nogesture`),
  * while the page scrolled during the swipe, or when the swipe selected text.
+ * Up and down are for scrolling first: they only count when the whole page is on screen, with nothing to
+ * scroll to. With the keyboard up the page can always be pushed around, so nothing counts then.
  */
 export type SwipeDir = "left" | "right" | "up" | "down";
 
@@ -36,15 +39,21 @@ export function useNavGestures(opts: Options) {
   useEffect(() => {
     type State =
       | { kind: "idle" }
-      | { kind: "swipe"; x: number; y: number; t: number; scrolled: boolean; selection: string }
+      | { kind: "swipe"; x: number; y: number; t: number; scrolled: boolean; scrolls: boolean; selection: string }
       | { kind: "pinch"; start: number; last: number }
       | { kind: "done" }; // wait for every finger to lift
     let s: State = { kind: "idle" };
 
     const blocked = (ev: TouchEvent) => {
       if (ref.current.disabled?.()) return true;
-      if (document.querySelector("[data-nogesture]")) return true;
+      if (document.querySelector("[data-nogesture]") || keyboardUp()) return true;
       return Array.from(ev.touches).some(isStylus);
+    };
+    /** There is more of the page above or below what's on screen. */
+    const canScroll = () => {
+      const vv = window.visualViewport;
+      const seen = vv ? Math.min(vv.height, window.innerHeight) : window.innerHeight;
+      return document.documentElement.scrollHeight - seen > 4 || window.scrollY > 0 || (vv?.offsetTop ?? 0) > 1;
     };
     const selectedText = () => {
       const sel = window.getSelection();
@@ -61,7 +70,7 @@ export function useNavGestures(opts: Options) {
         const nearEdge = t.clientX < EDGE || t.clientX > window.innerWidth - EDGE;
         s = nearEdge
           ? { kind: "done" }
-          : { kind: "swipe", x: t.clientX, y: t.clientY, t: ev.timeStamp, scrolled: false, selection: selectedText() };
+          : { kind: "swipe", x: t.clientX, y: t.clientY, t: ev.timeStamp, scrolled: false, scrolls: canScroll(), selection: selectedText() };
       } else if (ev.touches.length === 2 && (s.kind === "swipe" || s.kind === "idle")) {
         const d = spread(ev.touches);
         s = { kind: "pinch", start: d, last: d };
@@ -95,7 +104,7 @@ export function useNavGestures(opts: Options) {
         const selecting = now.trim() !== "" && now !== s.selection;
         if (quick && !s.scrolled && !selecting) {
           if (ax >= MIN_DIST && ax >= ay * AXIS_RATIO) ref.current.onSwipe?.(dx < 0 ? "left" : "right");
-          else if (ay >= MIN_DIST && ay >= ax * AXIS_RATIO) ref.current.onSwipe?.(dy < 0 ? "up" : "down");
+          else if (!s.scrolls && ay >= MIN_DIST && ay >= ax * AXIS_RATIO) ref.current.onSwipe?.(dy < 0 ? "up" : "down");
         }
       } else if (s.kind === "pinch" && ev.touches.length < 2) {
         if (s.last / s.start <= PINCH_IN) ref.current.onPinchIn?.();
@@ -116,6 +125,7 @@ export function useNavGestures(opts: Options) {
     document.addEventListener("touchend", onEnd, { passive: true });
     document.addEventListener("touchcancel", onEnd, { passive: true });
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.visualViewport?.addEventListener("scroll", onScroll);
     document.addEventListener("gesturestart", noZoom);
     return () => {
       document.removeEventListener("touchstart", onStart);
@@ -123,6 +133,7 @@ export function useNavGestures(opts: Options) {
       document.removeEventListener("touchend", onEnd);
       document.removeEventListener("touchcancel", onEnd);
       document.removeEventListener("scroll", onScroll, { capture: true });
+      window.visualViewport?.removeEventListener("scroll", onScroll);
       document.removeEventListener("gesturestart", noZoom);
     };
   }, []);
