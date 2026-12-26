@@ -1,18 +1,20 @@
-import { createStore, get, getMany, set, del } from "idb-keyval";
+import { createStore, get, getMany, keys, set, del } from "idb-keyval";
 import { activeCalendar, account } from "./account";
 import type { Anniversary } from "./anniversary";
 import type { Period } from "./period";
-import type { ShiftKind, Shifts } from "./shift";
+import { shiftBook, type ShiftBook, type Shifts, type ShiftType } from "./shift";
 import { myId } from "./me";
 import {
   loadRemoteAnniversaries,
   loadRemotePeriods,
   loadRemoteShifts,
   loadRemotePhoto,
+  loadRemotePhotoDays,
   loadRemoteDays,
   saveRemoteAnniversaries,
   saveRemotePeriods,
   saveRemoteShifts,
+  saveRemoteShiftTypes,
   saveRemotePhoto,
   syncRemoteDay,
 } from "./remote";
@@ -97,6 +99,13 @@ export async function loadPhoto(day: string): Promise<string | null> {
   return (await get(photoKey(day), db())) ?? null;
 }
 
+/** Which of these days have a photo (sharing: one that I put there). */
+export async function photoDays(days: string[]): Promise<string[]> {
+  const cal = activeCalendar();
+  const all = new Set(cal ? await loadRemotePhotoDays(cal.id) : await keys<string>(db()));
+  return days.filter((d) => all.has(cal ? d : photoKey(d)));
+}
+
 /** Attach the day's photo (a data URL), or with null take it off. */
 export async function savePhoto(day: string, photo: string | null): Promise<void> {
   const cal = activeCalendar();
@@ -107,15 +116,25 @@ export async function savePhoto(day: string, photo: string | null): Promise<void
 
 // Shift marks: one record, day → kind.
 const SHIFT_KEY = "shifts";
+// The marks there are (names, colors), once changed from the usual ones.
+const SHIFT_TYPES_KEY = "shiftTypes";
 
-export async function loadShifts(): Promise<Shifts> {
+export async function loadShifts(): Promise<ShiftBook> {
   const cal = activeCalendar();
-  if (cal) return loadRemoteShifts(cal.id);
-  return (await get(SHIFT_KEY, db())) ?? {};
+  if (cal) return loadRemoteShifts(cal.id, myId());
+  const [marks, types] = await getMany<unknown>([SHIFT_KEY, SHIFT_TYPES_KEY], db());
+  return shiftBook({ marks: (marks as Shifts | undefined) ?? {}, others: {} }, types as ShiftType[] | undefined);
+}
+
+/** Change which marks there are. */
+export async function saveShiftTypes(types: ShiftType[]): Promise<void> {
+  const cal = activeCalendar();
+  if (cal) return saveRemoteShiftTypes(cal.id, types);
+  await set(SHIFT_TYPES_KEY, types, db());
 }
 
 /** Set (or with null, clear) the mark on these days. */
-export async function saveShifts(marks: Record<string, ShiftKind | null>): Promise<void> {
+export async function saveShifts(marks: Record<string, string | null>): Promise<void> {
   const cal = activeCalendar();
   if (cal) return saveRemoteShifts(cal.id, marks);
   const all: Shifts = (await get(SHIFT_KEY, db())) ?? {};

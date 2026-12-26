@@ -117,6 +117,7 @@ app.get("/api/me", async (c) => {
         .map((m) => ({ userId: m.user_id, color: m.color, name: (m.name as string | null) ?? "?" })),
     })),
     providers,
+    kakaoJs: c.env.KAKAO_JS_KEY || undefined,
   });
 });
 
@@ -407,10 +408,10 @@ app.post("/api/calendars/:cal/anniversaries", signedIn, async (c) => {
 app.get("/api/calendars/:cal/periods", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
-  const { results } = await c.env.DB.prepare("select data from periods where calendar_id = ? and deleted = 0")
+  const { results } = await c.env.DB.prepare("select data, created_by from periods where calendar_id = ? and deleted = 0")
     .bind(cal)
-    .all<{ data: string }>();
-  return c.json({ periods: results.map((r) => JSON.parse(r.data)) });
+    .all<{ data: string; created_by: string }>();
+  return c.json({ periods: results.map((r) => ({ ...JSON.parse(r.data), createdBy: r.created_by })) });
 });
 
 /** `saved`: new or changed periods; `removed`: ids. */
@@ -446,36 +447,70 @@ app.post("/api/calendars/:cal/periods", signedIn, async (c) => {
 
 // ---------- shift marks ----------
 
-const SHIFT_KINDS = ["day", "night", "off", "rest"];
+const KIND = /^[\w-]{1,40}$/;
+const TAG_COLORS = ["peach", "yellow", "mint", "blue", "purple", "gray"];
+
+interface ShiftTypeIn {
+  kind: string;
+  label: string;
+  color: string;
+  hidden?: boolean;
+}
+
+/** The marks people set up: checked, with nothing else let in. */
+function shiftTypes(input: unknown): ShiftTypeIn[] {
+  // 12 on the list, plus the ones taken off it that days still have
+  if (!Array.isArray(input) || input.length < 1 || input.length > 60) throw new HttpError(400, "bad shift types");
+  return (input as Partial<ShiftTypeIn>[]).map((t) => {
+    const label = String(t?.label ?? "").trim();
+    if (!KIND.test(String(t?.kind)) || label.length < 1 || label.length > 20 || !TAG_COLORS.includes(String(t?.color))) {
+      throw new HttpError(400, "bad shift types");
+    }
+    return { kind: String(t.kind), label, color: String(t.color), ...(t.hidden ? { hidden: true } : {}) };
+  });
+}
 
 app.get("/api/calendars/:cal/shifts", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
-  const { results } = await c.env.DB.prepare("select day, kind from shifts where calendar_id = ?")
-    .bind(cal)
-    .all<{ day: string; kind: string }>();
-  return c.json({ shifts: Object.fromEntries(results.map((r) => [r.day, r.kind])) });
+  const db = c.env.DB;
+  const [marks, types] = await db.batch<Record<string, string>>([
+    db.prepare("select day, kind, user_id from shifts where calendar_id = ?").bind(cal),
+    db.prepare("select shift_types from calendars where id = ?").bind(cal),
+  ]);
+  const set = types.results[0]?.shift_types;
+  const mine: Record<string, string> = {};
+  const others: Record<string, Record<string, string>> = {};
+  for (const m of marks.results) (m.user_id === c.get("userId") ? mine : (others[m.user_id] ??= {}))[m.day] = m.kind;
+  return c.json({
+    shifts: mine,
+    others,
+    types: set ? JSON.parse(set) : null,
+  });
 });
 
-/** `marks`: day → kind, or null to clear that day. */
+/** `marks`: my own, day → kind, or null to clear that day. `types`: the marks there are, all of them. */
 app.post("/api/calendars/:cal/shifts", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
   const me = c.get("userId");
   const db = c.env.DB;
-  const { marks = {} } = await body<{ marks?: Record<string, string | null> }>(c);
+  const { marks = {}, types } = await body<{ marks?: Record<string, string | null>; types?: unknown }>(c);
   const writes: D1PreparedStatement[] = [];
+  if (types !== undefined) {
+    writes.push(db.prepare("update calendars set shift_types = ? where id = ?").bind(JSON.stringify(shiftTypes(types)), cal));
+  }
   for (const [day, kind] of Object.entries(marks)) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, "bad day");
     if (kind === null) {
-      writes.push(db.prepare("delete from shifts where calendar_id = ? and day = ?").bind(cal, day));
+      writes.push(db.prepare("delete from shifts where calendar_id = ? and day = ? and user_id = ?").bind(cal, day, me));
     } else {
-      if (!SHIFT_KINDS.includes(kind)) throw new HttpError(400, "bad shift");
+      if (typeof kind !== "string" || !KIND.test(kind)) throw new HttpError(400, "bad shift");
       writes.push(
         db
           .prepare(
-            `insert into shifts (calendar_id, day, kind, updated_by) values (?, ?, ?, ?)
-             on conflict (calendar_id, day) do update set kind = excluded.kind, updated_by = excluded.updated_by,
+            `insert into shifts (calendar_id, day, kind, user_id) values (?, ?, ?, ?)
+             on conflict (calendar_id, day, user_id) do update set kind = excluded.kind,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
           )
           .bind(cal, day, kind, me),
@@ -504,6 +539,16 @@ app.get("/api/calendars/:cal/photos/:day", signedIn, async (c) => {
     .bind(cal, day)
     .first<{ data: string }>();
   return c.json({ photo: row?.data ?? null });
+});
+
+/** The days with a photo this person put there. */
+app.get("/api/calendars/:cal/my-photos", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  await mustBeMember(c, cal);
+  const { results } = await c.env.DB.prepare("select day from photos where calendar_id = ? and updated_by = ?")
+    .bind(cal, c.get("userId"))
+    .all<{ day: string }>();
+  return c.json({ days: results.map((r) => r.day) });
 });
 
 /** `photo`: the day's new photo, or null to take it off. */

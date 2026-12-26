@@ -61,23 +61,3 @@
   line-height: 1.35;
   white-space: nowrap;
 }
-
-/* on the tutorial's dark card */
-.dark {
-  margin-top: 12px;
-}
-
-.dark .option {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-}
-
-.dark .option small {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.dark .on {
-  border-color: var(--accent);
-  background: rgba(255, 255, 255, 0.12);
-}

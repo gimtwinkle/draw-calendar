@@ -8,6 +8,7 @@ const dayAt = (x: number, y: number) =>
   )?.dataset.date ?? null;
 
 const HOLD_MS = 380; // a finger holds still this long, then drags
+const MOUSE_HOLD_MS = 550; // a mouse button held down on a day
 const END_HOLD_MS = 180; // on an end of a bar, less: dragging sideways starts right away there
 const SLOP = 10; // px a finger may wander while holding
 
@@ -86,9 +87,12 @@ type Hold = {
  */
 export function useRangeDrag({
   onPick,
+  onHold,
   onBar,
 }: {
   onPick: (start: string, end: string) => void;
+  /** held a day down and let go right there */
+  onHold: (day: string) => void;
   onBar: (drag: BarDrag) => void;
 }) {
   const [range, setRange] = useState<{ a: string; b: string } | null>(null);
@@ -97,9 +101,9 @@ export function useRangeDrag({
   const endedAt = useRef(0);
   const lastDay = useRef<string | null>(null);
   const swallowClick = useRef(false);
-  const cb = useRef({ onPick, onBar });
+  const cb = useRef({ onPick, onHold, onBar });
   useEffect(() => {
-    cb.current = { onPick, onBar };
+    cb.current = { onPick, onHold, onBar };
   });
 
   // A finger, once dragging, is followed by its touch events: the browser may stop sending
@@ -189,7 +193,8 @@ export function useRangeDrag({
     // the tap that ends a drag doesn't open anything (some browsers send no click: let it go after a moment)
     swallowClick.current = true;
     window.setTimeout(() => (swallowClick.current = false), 400);
-    if (s.kind === "pick") cb.current.onPick(s.a < b ? s.a : b, s.a < b ? b : s.a);
+    if (s.kind === "pick" && b === s.a) cb.current.onHold(b);
+    else if (s.kind === "pick") cb.current.onPick(s.a < b ? s.a : b, s.a < b ? b : s.a);
     else if (b !== s.a) cb.current.onBar({ id: s.id!, grip: s.grip!, from: s.a, to: b });
   };
   useEffect(() => {
@@ -224,7 +229,11 @@ export function useRangeDrag({
         oy: hit ? hit.y - y : 0,
         on: false,
         mouse,
-        timer: mouse ? 0 : window.setTimeout(begin, hit && hit.grip !== "move" ? END_HOLD_MS : HOLD_MS),
+        timer: mouse
+          ? hit
+            ? 0
+            : window.setTimeout(begin, MOUSE_HOLD_MS)
+          : window.setTimeout(begin, hit && hit.grip !== "move" ? END_HOLD_MS : HOLD_MS),
       };
     },
     onPointerMove(e: PointerEvent) {
@@ -234,7 +243,10 @@ export function useRangeDrag({
       if (!s.on) {
         if (s.mouse) {
           if (!(e.buttons & 1)) return stop();
-          if (d && d !== s.a) begin();
+          if (d && d !== s.a) {
+            window.clearTimeout(s.timer);
+            begin();
+          }
           else return;
         } else {
           early(e.clientX, e.clientY);

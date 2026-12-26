@@ -1,7 +1,7 @@
 import { entries as idbEntries, createStore, update as idbUpdate } from "idb-keyval";
 import type { Anniversary } from "./anniversary";
 import type { Period } from "./period";
-import type { ShiftKind, Shifts } from "./shift";
+import { shiftBook, type ShiftBook, type Shifts, type ShiftType } from "./shift";
 import { api } from "./api";
 import type { DayDoc, Entry, Stroke } from "./types";
 
@@ -70,7 +70,7 @@ function build(lines: LineRow[], strokes: StrokeRow[]): DayDoc {
       .filter((l) => !l.deleted)
       .sort((a, b) => a.pos - b.pos)
       .map(lineToEntry),
-    strokes: strokes.filter((s) => !s.deleted).map((s) => s.data),
+    strokes: strokes.filter((s) => !s.deleted).map((s) => ({ ...s.data, authorId: s.author_id })),
     updatedAt: 0,
   };
 }
@@ -255,13 +255,21 @@ export async function saveRemotePeriods(cal: string, list: Period[]): Promise<vo
 
 // ---------- shift marks ----------
 
-export async function loadRemoteShifts(cal: string): Promise<Shifts> {
-  const { shifts } = await api<{ shifts: Shifts }>(`/calendars/${cal}/shifts`);
-  return shifts;
+/** `shifts`: mine; `others`: the other members', by their id */
+const fetchShifts = (cal: string) =>
+  api<{ shifts: Shifts; others?: Record<string, Shifts>; types?: ShiftType[] | null }>(`/calendars/${cal}/shifts`);
+
+export async function loadRemoteShifts(cal: string, me: string): Promise<ShiftBook> {
+  const { shifts, others = {}, types } = await fetchShifts(cal);
+  return shiftBook({ marks: shifts, others, me }, types);
+}
+
+export async function saveRemoteShiftTypes(cal: string, types: ShiftType[]): Promise<void> {
+  await api(`/calendars/${cal}/shifts`, { body: { types } });
 }
 
 /** day → kind, or null to clear it */
-export async function saveRemoteShifts(cal: string, marks: Record<string, ShiftKind | null>): Promise<void> {
+export async function saveRemoteShifts(cal: string, marks: Record<string, string | null>): Promise<void> {
   if (Object.keys(marks).length) await api(`/calendars/${cal}/shifts`, { body: { marks } });
 }
 
@@ -270,6 +278,11 @@ export async function saveRemoteShifts(cal: string, marks: Record<string, ShiftK
 export async function loadRemotePhoto(cal: string, day: string): Promise<string | null> {
   const { photo } = await api<{ photo: string | null }>(`/calendars/${cal}/photos/${day}`);
   return photo;
+}
+
+/** The days with a photo of mine. */
+export async function loadRemotePhotoDays(cal: string): Promise<string[]> {
+  return (await api<{ days: string[] }>(`/calendars/${cal}/my-photos`)).days;
 }
 
 export async function saveRemotePhoto(cal: string, day: string, photo: string | null): Promise<void> {
@@ -285,6 +298,8 @@ interface LocalLeft {
   days: Record<string, DayDoc>;
   photos: Record<string, string>;
   shifts: Shifts;
+  /** the marks set up here, if they were (no loss to leave: not counted) */
+  shiftTypes?: ShiftType[];
   anniversaries: Anniversary[];
   periods: Period[];
   /** of all of the above */
@@ -303,7 +318,8 @@ async function localLeft(): Promise<LocalLeft> {
     else if (key === "periods") left.periods = (value as Period[]).filter((p) => fresh(p.id));
     else if (key === "shifts") {
       for (const [day, kind] of Object.entries(value as Shifts)) if (fresh(`shift:${day}`)) left.shifts[day] = kind;
-    } else if (key.startsWith("photo:")) {
+    } else if (key === "shiftTypes") left.shiftTypes = value as ShiftType[];
+    else if (key.startsWith("photo:")) {
       if (fresh(key)) left.photos[key.slice(6)] = value as string;
     } else if (/^\d{4}-\d{2}-\d{2}$/.test(key)) {
       const doc = value as DayDoc;
@@ -356,8 +372,16 @@ export async function uploadLocalData(cal: string, me: string, localId: string |
     if (!(await loadRemotePhoto(cal, day))) await saveRemotePhoto(cal, day, photo); // one per day: the one there stays
   }
   if (Object.keys(l.shifts).length) {
-    const there = await loadRemoteShifts(cal);
+    const there = (await fetchShifts(cal)).shifts;
     await saveRemoteShifts(cal, Object.fromEntries(Object.entries(l.shifts).filter(([day]) => !there[day])));
+  }
+  if (l.shiftTypes) {
+    // The schedule's own marks stay as they are; the ones it doesn't have come along when days use them.
+    const { shifts, types } = await fetchShifts(cal);
+    const used = new Set(Object.values(shifts));
+    const more = types?.length ? l.shiftTypes.filter((t) => used.has(t.kind) && !types.some((x) => x.kind === t.kind)) : [];
+    if (!types?.length) await saveRemoteShiftTypes(cal, l.shiftTypes);
+    else if (more.length) await saveRemoteShiftTypes(cal, [...types, ...more]);
   }
   if (l.anniversaries.length) {
     const there = await loadRemoteAnniversaries(cal);

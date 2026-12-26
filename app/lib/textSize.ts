@@ -3,7 +3,7 @@ import { TEXT_SIZE_KEY as KEY } from "./themes";
 
 /**
  * How big the calendar's writing is: the day numbers and what's written under them.
- * Picked on the first start (the tutorial's welcome card), changeable in 테마.
+ * Picked in 테마.
  * "large" / "xlarge" go on <html> as data-size; the month and week styles grow with it.
  */
 export type TextSize = "normal" | "large" | "xlarge";

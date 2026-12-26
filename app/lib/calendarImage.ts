@@ -5,7 +5,7 @@ import { strokePath } from "./ink";
 import { packInk } from "./inkLayout";
 import { periodBg, weekSegments, type Period } from "./period";
 import { styledRest } from "./runs";
-import { shiftOf, type Shifts } from "./shift";
+import { shiftsOn, type ShiftBook } from "./shift";
 import { formatMinutes, parseTime, sortKeepingFixes } from "./time";
 import type { DayDoc } from "./types";
 
@@ -19,7 +19,9 @@ export interface MonthPicture {
   month: number;
   docs: Record<string, DayDoc>;
   periods: Period[];
-  shifts: Shifts;
+  shifts: ShiftBook;
+  /** only this member's (null: everyone's) */
+  who: string | null;
   anns: Anniversary[];
   today: string;
 }
@@ -218,18 +220,20 @@ export async function drawMonth(m: MonthPicture, kind: PictureKind): Promise<Blo
         }
       }
 
-      // the shift mark, bottom right
-      const shift = shiftOf(m.shifts[d]);
-      if (shift) {
+      // the shift marks, bottom right
+      let right = x + colW - 8;
+      for (const shift of shiftsOn(m.shifts, d, m.who).reverse()) {
         const label = colW > 120 ? shift.label : shift.short;
         ctx.font = font(18, 600);
         const tw = ctx.measureText(label).width;
         const bw = tw + 14;
-        roundRect(ctx, x + colW - bw - 8, y + rowH - 34, bw, 26, 6);
-        ctx.fillStyle = resolve(shift.color);
+        if (right - bw < x) break; // no more room
+        roundRect(ctx, right - bw, y + rowH - 34, bw, 26, 6);
+        ctx.fillStyle = resolve(shift.bg);
         ctx.fill();
         ctx.fillStyle = C.ink;
-        ctx.fillText(label, x + colW - bw - 1, y + rowH - 15);
+        ctx.fillText(label, right - bw + 7, y + rowH - 15);
+        right -= bw + 4;
       }
       ctx.restore();
     });

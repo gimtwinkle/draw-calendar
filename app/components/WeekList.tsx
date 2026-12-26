@@ -8,7 +8,8 @@ import { styledRest } from "../lib/runs";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
 import type { DayDoc } from "../lib/types";
 import { periodBg, periodsOn, type Period } from "../lib/period";
-import { shiftOf, type Shifts } from "../lib/shift";
+import { shiftsOn, type ShiftBook } from "../lib/shift";
+import ShiftMarks from "./ShiftMarks";
 import InkThumb from "./InkThumb";
 import { textStyleClass } from "./textStyles";
 import SnapPager from "./SnapPager";
@@ -23,16 +24,19 @@ export default function WeekList({
   shifts,
   today,
   flash,
+  who,
   onWeek,
 }: {
   start: string;
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
   periods: Period[];
-  shifts: Shifts;
+  shifts: ShiftBook;
   today: string;
   /** today's number blinks */
   flash: boolean;
+  /** only this member's shift marks (null: everyone's) */
+  who: string | null;
   onWeek: (start: string) => void;
 }) {
   return (
@@ -48,6 +52,7 @@ export default function WeekList({
           shifts={shifts}
           today={today}
           flash={flash}
+          who={who}
         />
       )}
     />
@@ -66,14 +71,16 @@ function WeekPage({
   shifts,
   today,
   flash,
+  who,
 }: {
   start: string;
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
   periods: Period[];
-  shifts: Shifts;
+  shifts: ShiftBook;
   today: string;
   flash: boolean;
+  who: string | null;
 }) {
   const days = Array.from({ length: 9 }, (_, i) => addDays(start, i - 1));
 
@@ -86,6 +93,7 @@ function WeekPage({
         const holiday = holidayName(d);
         const dayAnns = anniversariesOn(anns, d);
         const dayPeriods = periodsOn(periods, d);
+        const marks = shiftsOn(shifts, d, who);
         const entries = sortKeepingFixes(doc?.entries ?? []);
         const ink = !!doc && doc.strokes.length > 0;
         return (
@@ -108,11 +116,7 @@ function WeekPage({
             <span className={css.top}>
               <span className={css.num}>{Number(d.slice(8))}</span>
               <span className={css.dow}>{WEEKDAYS[dow]}</span>
-              {shifts[d] && (
-                <span className={css.shift} style={{ background: shiftOf(shifts[d])?.color }}>
-                  {shiftOf(shifts[d])?.label}
-                </span>
-              )}
+              <ShiftMarks marks={marks} everyone={!who} className={css.shifts} each={css.shift} />
             </span>
             {(holiday || dayAnns.length > 0 || dayPeriods.length > 0) && (
               <span className={css.tags}>

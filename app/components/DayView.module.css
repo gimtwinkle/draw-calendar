@@ -302,11 +302,6 @@
   }
 }
 
-/* Room for the tutorial card above the page, so it doesn't hide the first lines. */
-.page.withCoach {
-  margin-top: 150px;
-}
-
 .notice {
   position: fixed;
   top: calc(12px + var(--safe-top));

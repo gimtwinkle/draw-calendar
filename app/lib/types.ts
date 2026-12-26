@@ -57,6 +57,8 @@ export interface Stroke {
   pencil?: boolean;
   /** A sticker stamped with the pen (drawn as this emoji at the first point). */
   sticker?: string;
+  /** who drew it (as the server says; not kept on this device) */
+  authorId?: string;
   /** true when drawn with a real stylus (pressure is meaningful) */
   pen?: boolean;
 }

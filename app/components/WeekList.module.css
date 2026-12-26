@@ -185,8 +185,15 @@
 }
 
 /* the day's shift mark (근무), next to its date */
-.shift {
+.shifts {
   margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.shift {
   padding: 0 5px;
   border-radius: 3px;
   font-size: 10px;

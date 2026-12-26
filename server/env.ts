@@ -12,6 +12,8 @@ export interface Env {
 
   KAKAO_CLIENT_ID?: string;
   KAKAO_CLIENT_SECRET?: string;
+  /** Kakao JavaScript key (public): invitations go out as a KakaoTalk message. Without it: the phone's share window. */
+  KAKAO_JS_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
 
