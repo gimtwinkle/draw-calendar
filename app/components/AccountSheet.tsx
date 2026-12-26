@@ -7,6 +7,8 @@ import {
   createInviteLink,
   errText,
   leaveLocal,
+  makeCalendar,
+  renameCalendar,
   sendLoginLink,
   signInWith,
   signOut,
@@ -18,6 +20,7 @@ import { installOn } from "../lib/install";
 import { turnOffPush, turnOnPush, usePush } from "../lib/push";
 import { authorColor, myName, useMyName } from "../lib/me";
 import NameSetup from "./NameSetup";
+import ScheduleSetup from "./ScheduleSetup";
 import picker from "./StylePicker.module.css";
 import { L } from "../lib/lang";
 import css from "./AccountSheet.module.css";
@@ -37,14 +40,18 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   const [made, setMade] = useState<{ cal: string; url: string } | null>(null);
   const [invited, setInvited] = useState<Invited | null>(null);
   const [copied, setCopied] = useState(false);
-  const [askName, setAskName] = useState(false);
+  const [askName, setAskName] = useState<"rename" | "invite" | null>(null);
+  const [schedule, setSchedule] = useState<"new" | "rename" | null>(null);
+  const [full, setFull] = useState(false);
   /** what goes on once a name is set */
   const afterName = useRef<() => void>(() => {});
-  // Sharing starts here, so this is when a name is needed.
+  /** the name was looked at for this invitation */
+  const [nameOk, setNameOk] = useState(false);
+  // Sharing starts here, so this is when the name is chosen (or looked at once more).
   const named = (f: () => void) => {
-    if (name) return f();
+    if (name && nameOk) return f();
     afterName.current = f;
-    setAskName(true);
+    setAskName("invite");
   };
 
   // A link belongs to one schedule: switching to another one needs a new link.
@@ -69,10 +76,10 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
 
   useEffect(() => {
     if (!onClose) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && (askName || schedule ? (setAskName(null), setSchedule(null)) : onClose());
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, askName, schedule]);
 
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
@@ -163,6 +170,9 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
             </span>
           )}
           <span className={css.email}>{acct.email ?? L("로그인됨", "Signed in")}</span>
+          <button type="button" className={css.rename} onClick={() => setAskName("rename")}>
+            {name ? L("이름 바꾸기", "Change name") : L("이름 정하기", "Choose a name")}
+          </button>
         </div>
 
         {!!acct.left && cal && (
@@ -202,7 +212,8 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           </p>
         </section>
 
-        {acct.calendars.length > 1 && (
+        <section className={css.section}>
+          <h3>{L("그룹", "Groups")}</h3>
           <div className={css.calendars}>
             {acct.calendars.map((c) => (
               <button
@@ -214,12 +225,27 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
                 {c.name} · {L(`${c.members.length}명`, `${c.members.length}`)}
               </button>
             ))}
+            <button type="button" className={css.calNew} disabled={busy} onClick={() => (acct.canMake === false ? setFull(true) : setSchedule("new"))}>
+              {L("+ 새 그룹", "+ New group")}
+            </button>
           </div>
-        )}
+          {full && acct.canMake === false && (
+            <p className={css.invited} role="status">
+              {L("지금 만들 수 있는 그룹을 모두 만들었어요. 더 만들 수 있는 이용권을 준비하고 있어요.", "You've made all the groups you can for now. A pass for more is on its way.")}
+            </p>
+          )}
+        </section>
 
         {cal && (
           <section className={css.section}>
-            <h3>{cal.name} · {L("함께 쓰는 사람", "People")}</h3>
+            <div className={css.pushRow}>
+              <h3>{cal.name} · {L("함께 쓰는 사람", "People")}</h3>
+              {cal.owner === acct.userId && (
+                <button type="button" className={css.rename} disabled={busy} onClick={() => setSchedule("rename")}>
+                  {L("그룹 이름", "Rename")}
+                </button>
+              )}
+            </div>
             <div className={css.members}>
               {cal.members.map((m) => (
                 <span key={m.userId} className={css.chip} style={{ background: authorColor(m.userId) }}>
@@ -259,7 +285,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
         )}
 
         <section className={css.section}>
-          <h3>{L("초대하기", "Invite")}</h3>
+          <h3>{cal && acct.calendars.length > 1 ? L(`‘${cal.name}’에 초대하기`, `Invite to “${cal.name}”`) : L("초대하기", "Invite")}</h3>
           <p className={picker.subtitle}>{L("초대를 받은 사람이 로그인하면 이 스케줄을 같이 쓸 수 있어요. 초대 링크는 14일 동안 쓸 수 있어요.", "Anyone you invite can write on this schedule once they sign in. An invitation link works for 14 days.")}</p>
           <button type="button" className={css.kakaoInvite} disabled={busy || !cal} onClick={() => named(kakaoInvite)}>
             {/* a speech bubble */}
@@ -323,11 +349,25 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
         </div>
         {body}
         {(error || acct.error) && <p className={css.error}>{error ?? acct.error}</p>}
+        {schedule && (
+          <ScheduleSetup
+            name={schedule === "rename" ? cal?.name : undefined}
+            onCancel={() => setSchedule(null)}
+            onDone={(n) => {
+              setSchedule(null);
+              void run(() => (schedule === "new" ? makeCalendar(n) : renameCalendar(cal!.id, n)));
+            }}
+          />
+        )}
         {askName && (
           <NameSetup
-            force
-            onDone={() => {
-              setAskName(false);
+            change={askName}
+            onCancel={() => setAskName(null)}
+            onDone={(saved) => {
+              setAskName(null);
+              if (askName === "rename") return void run(() => saved);
+              setNameOk(true);
+              saved.catch((e) => setError(errText(e)));
               afterName.current();
             }}
           />

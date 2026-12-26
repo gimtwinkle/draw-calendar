@@ -32,6 +32,8 @@ export interface AccountState {
   kakaoJs?: string;
   /** the server can send notifications: its public key */
   pushKey?: string;
+  /** one more schedule can be made (the server has a limit) */
+  canMake?: boolean;
   error?: string;
   /** Written on this device while signed out and not in the account: how many days (or other things). */
   left?: number;
@@ -48,6 +50,7 @@ interface MeResponse {
   providers?: string[];
   kakaoJs?: string;
   pushKey?: string;
+  canMake?: boolean;
 }
 
 const LOCAL_ME = "draw-calendar:local-me";
@@ -116,7 +119,8 @@ export function useIsShared(): boolean {
 
 /** A member's display name in the open schedule. */
 export function memberName(userId: string): string | null {
-  return activeCalendar()?.members.find((m) => m.userId === userId)?.name ?? null;
+  const name = activeCalendar()?.members.find((m) => m.userId === userId)?.name;
+  return name && name !== "?" ? name : null; // "?": none chosen yet
 }
 
 /** Name tag color index of a member of the open schedule. */
@@ -224,19 +228,20 @@ async function load() {
 
     let calendars = me.calendars ?? [];
     let first = false;
+    let canMake = me.canMake;
     if (calendars.length === 0) {
       // Only makes one if this account still has none (another device may have just made it).
       const made = await api<{ id: string | null }>("/calendars", { body: { name: L("우리 스케줄", "Our schedule"), ifNone: true } });
       first = !!made.id;
-      calendars = (await api<MeResponse>("/me")).calendars ?? [];
+      ({ calendars = [], canMake } = await api<MeResponse>("/me"));
     } else if (localName && !me.name) {
       calendars = (await api<MeResponse>("/me")).calendars ?? calendars; // shows the name just saved
     }
     if (calendars.length === 0) throw new Error(L("스케줄을 만들지 못했어요", "Couldn't make a schedule"));
     const saved = localStorage.getItem(ACTIVE);
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
-    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, error: undefined });
-    localStorage.setItem(LAST, JSON.stringify({ userId: user.id, email, calendars, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey }));
+    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, canMake, error: undefined });
+    localStorage.setItem(LAST, JSON.stringify({ userId: user.id, email, calendars, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, canMake }));
     // A name chosen while all this was loading: save it now.
     if (pendingName) {
       const n = pendingName;
@@ -259,6 +264,18 @@ async function load() {
 export function switchCalendar(id: string) {
   localStorage.setItem(ACTIVE, id);
   set({ calendarId: id });
+}
+
+/** Another schedule, for other people; it opens right away. */
+export async function makeCalendar(name: string): Promise<void> {
+  const { id } = await api<{ id: string }>("/calendars", { body: { name } });
+  localStorage.setItem(ACTIVE, id);
+  await refreshAccount();
+}
+
+export async function renameCalendar(id: string, name: string): Promise<void> {
+  await api(`/calendars/${id}`, { method: "PUT", body: { name } });
+  await refreshAccount();
 }
 
 // ---------- this device's own pages ----------

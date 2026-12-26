@@ -76,3 +76,14 @@
   opacity: 0.35;
   cursor: default;
 }
+
+.cancel {
+  font: inherit;
+  font-size: 15px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: 10px;
+  margin: -4px 0 -8px;
+  cursor: pointer;
+}

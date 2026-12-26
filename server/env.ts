@@ -22,6 +22,9 @@ export interface Env {
   /** Sender address for login emails, e.g. "손글씨 스케줄러 <login@example.com>". */
   EMAIL_FROM?: string;
 
+  /** How many schedules one person can make for free (joining other people's is always free). Not set: up to MOST (server/api.ts). */
+  FREE_SCHEDULES?: string;
+
   /** Notifications (Web Push): this server's key pair, base64url (`node scripts/push-keys.mjs`). Without them there are none. */
   VAPID_PUBLIC_KEY?: string;
   /** Secret. */

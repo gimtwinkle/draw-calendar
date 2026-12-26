@@ -609,9 +609,10 @@ export default function DayView() {
   // Name tags appear (or go) when the schedule becomes shared, or the name changes.
   const shared = useIsShared();
   const myNameNow = useMyName();
+  const memberNames = acct.calendars.find((c) => c.id === acct.calendarId)?.members.map((m) => m.name).join("\n");
   useEffect(() => {
     refresh();
-  }, [shared, myNameNow, refresh]);
+  }, [shared, myNameNow, memberNames, refresh]);
 
   const setCurrent = (styles: StyleKey[], sticker: string) => {
     currentRef.current = { styles, sticker };
@@ -1254,7 +1255,7 @@ export default function DayView() {
             {dayShifts.map((s) => (
               <span key={s.userId ?? ""} className={css.period} style={{ background: s.bg }}>
                 {/* sharing: whose it is */}
-                {isShared() && s.userId && <small>{memberName(s.userId)} </small>}
+                {isShared() && s.userId && <small>{memberName(s.userId) ?? "?"} </small>}
                 {s.label}
               </span>
             ))}

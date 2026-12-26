@@ -1,23 +1,40 @@
 "use client";
 
-import { useAccount } from "../lib/account";
+import { switchCalendar, useAccount } from "../lib/account";
 import { authorColor } from "../lib/me";
 import { viewMember } from "../lib/memberView";
 import { L } from "../lib/lang";
 import css from "./MemberBar.module.css";
 
-/** Everyone writing in the open schedule, along the bottom: tap one to see only their schedule. */
+/** Along the bottom: which schedule is open (with more than one), and everyone writing in it: tap one to see only theirs. */
 export default function MemberBar({ who }: { who: string | null }) {
   const acct = useAccount();
   const members = acct.calendars.find((c) => c.id === acct.calendarId)?.members ?? [];
-  if (members.length < 2) return null;
-  // me first
-  const list = [...members].sort((a, b) => Number(b.userId === acct.userId) - Number(a.userId === acct.userId));
+  const several = acct.status === "ready" && acct.calendars.length > 1;
+  if (members.length < 2 && !several) return null;
+  // me first (alone: nobody to pick)
+  const list = (members.length > 1 ? [...members] : []).sort((a, b) => Number(b.userId === acct.userId) - Number(a.userId === acct.userId));
   return (
     <nav className={css.bar} aria-label={L("멤버별로 보기", "View by person")} data-ui data-nogesture>
-      <button type="button" className={who ? "" : css.all} aria-pressed={!who} onClick={() => viewMember(null)}>
-        {L("전체", "All")}
-      </button>
+      {several && (
+        <select
+          className={css.which}
+          value={acct.calendarId}
+          onChange={(e) => switchCalendar(e.target.value)}
+          aria-label={L("그룹 바꾸기", "Switch group")}
+        >
+          {acct.calendars.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {list.length > 0 && (
+        <button type="button" className={who ? "" : css.all} aria-pressed={!who} onClick={() => viewMember(null)}>
+          {L("전체", "All")}
+        </button>
+      )}
       {list.map((m) => {
         const on = who === m.userId;
         const mine = m.userId === acct.userId;

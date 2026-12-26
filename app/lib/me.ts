@@ -33,10 +33,22 @@ export function myName(): string | null {
   return localStorage.getItem(`${NAME_KEY}:${myId()}`);
 }
 
-export function setMyName(name: string) {
-  localStorage.setItem(`${NAME_KEY}:${myId()}`, name.trim());
-  nameListeners.forEach((l) => l());
-  void saveProfileName(name.trim()); // signed in: the account keeps it too
+/** Shown right away. The promise is about the account (signed in, it keeps the name too): if that fails, the old name is back. */
+export async function setMyName(name: string): Promise<void> {
+  const key = `${NAME_KEY}:${myId()}`;
+  const old = localStorage.getItem(key);
+  const put = (n: string) => {
+    localStorage.setItem(key, n);
+    nameListeners.forEach((l) => l());
+  };
+  if (old === name.trim()) return;
+  put(name.trim());
+  try {
+    await saveProfileName(name.trim());
+  } catch (e) {
+    if (old) put(old); // (a first name stays: the account gets it at the next start)
+    throw e;
+  }
 }
 
 export function useMyName(): string | null | undefined {

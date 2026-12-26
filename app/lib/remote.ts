@@ -1,3 +1,4 @@
+import { refreshAccount } from "./account";
 import { entries as idbEntries, createStore, update as idbUpdate } from "idb-keyval";
 import type { Anniversary } from "./anniversary";
 import type { Period } from "./period";
@@ -178,7 +179,10 @@ export function watchCalendar(cal: string, onChange: (c: RemoteChange) => void):
     if (msg.period) onChange({ kind: "period" });
     if (msg.shift) onChange({ kind: "shift" });
     if (msg.photo) onChange({ kind: "photo", day: msg.photo });
-    if (msg.members) onChange({ kind: "members" });
+    if (msg.members) {
+      void refreshAccount(); // someone joined, or has another name
+      onChange({ kind: "members" });
+    }
   };
 
   const connect = () => {
