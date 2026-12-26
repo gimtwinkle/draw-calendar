@@ -171,3 +171,29 @@ html[data-dragging] body * {
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* iPhone and iPad (iOS 26 on) blur the top of a page under the status bar, unless something solid is fixed there:
+   opaque, as wide as the screen, more than 10px tall and without backdrop-filter (WebKit's
+   LocalFrameView::fixedContainerEdges, which looks 4px below the top). So here is a strip of the page's own color,
+   mostly past the edge. Only iOS knows -webkit-touch-callout. */
+.top-edge {
+  display: none;
+}
+
+@supports (-webkit-touch-callout: none) {
+  .top-edge {
+    display: block;
+    position: fixed;
+    z-index: 5;
+    top: -6px;
+    left: 0;
+    right: 0;
+    height: calc(12px + env(safe-area-inset-top, 0px));
+    background: var(--paper);
+    pointer-events: none;
+  }
+
+  html[data-theme="forest-wari"] body:has([data-patterned]) .top-edge {
+    background: #e6eee2; /* where the page's gradient starts */
+  }
+}

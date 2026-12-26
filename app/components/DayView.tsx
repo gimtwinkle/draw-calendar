@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { addDays, dayTitle, fromKey, monthName } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
-import { getPad, getTouch, getPhone, useIsPad, useIsTouch } from "../lib/device";
+import { getPad, getTouch, getPhone, useIsPad, useIsPhone, useIsTouch } from "../lib/device";
 import { myId, myName, useMyName } from "../lib/me";
 import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
@@ -81,6 +81,10 @@ const FOLLOW_GUARD_MS = 400;
 const FOLLOW_W = 80;
 const FOLLOW_H = 34;
 const FOLLOW_GAP = 18;
+/** Phones: 저장 is always in the bottom-right corner; this much above the keyboard is its place (see .cornerSave). */
+const CORNER_ROOM = 60;
+/** Phones, also on their side. Tablets have 저장 follow the writing instead, computers have ⌘/Ctrl+S. */
+const cornerSaves = () => getTouch() && (getPhone() || !getPad());
 
 const isStylus = (t: Touch) => (t as Touch & { touchType?: string }).touchType === "stylus";
 
@@ -395,11 +399,13 @@ export default function DayView() {
   // ---------- 저장 that follows the writing ----------
   // Shows a moment after you stop writing, at the right edge in a free spot by the line you wrote
   // (or right after your handwriting), never on top of words, the top bar, the toolbar or the keyboard.
-  const [follow, setFollow] = useState<{ top: number | string; right: number } | null>(null);
+  const [follow, setFollow] = useState<{ top: number; right: number } | null>(null);
   /** where 저장 was tapped, for a moment of L("✓ 저장됨", "✓ Saved") there */
-  const [savedAt, setSavedAt] = useState<{ top: number | string; right: number } | null>(null);
+  const [savedAt, setSavedAt] = useState<{ top: number; right: number } | null>(null);
   // Computers save with ⌘/Ctrl+S, so the floating 저장 button is for touch screens only.
   const touch = useIsTouch();
+  const phone = useIsPhone();
+  const corner = touch && (phone || !canDraw); // (cornerSaves, for drawing the page)
   useVisibleArea();
   const followNow = useRef(follow);
   useEffect(() => {
@@ -454,12 +460,17 @@ export default function DayView() {
     flashIds: () => flashRef.current,
   }));
 
-  // The line being typed never hides under the top bar.
+  // The line being typed never hides under the top bar
   const showCaret = (ed: Editor) => {
     if (!keyboardUp() || !ed.view.hasFocus()) return;
-    const top = ed.view.coordsAtPos(ed.state.selection.head).top;
+    const { top, bottom } = ed.view.coordsAtPos(ed.state.selection.head);
     const edge = (topRef.current?.getBoundingClientRect().bottom ?? 0) + 40;
-    if (top < edge && window.scrollY > 0) window.scrollBy(0, top - edge);
+    if (top < edge && window.scrollY > 0) return window.scrollBy(0, top - edge);
+    // ...nor under 저장, just above the keyboard
+    const vv = window.visualViewport;
+    if (!vv || !cornerSaves()) return;
+    const over = bottom - (vv.offsetTop + vv.height - CORNER_ROOM);
+    if (over > 0 && top - over > edge) window.scrollBy(0, over);
   };
 
   const editor = useEditor({
@@ -496,9 +507,10 @@ export default function DayView() {
         if (getPad()) ed.setEditable(false, false);
       });
     },
-    onFocus: () => {
+    onFocus: ({ editor: ed }) => {
       typedAt.current = performance.now();
       setTyping(true);
+      window.setTimeout(() => !ed.isDestroyed && showCaret(ed), 600); // once the keyboard is up
     },
   });
   useEffect(() => {
@@ -508,16 +520,11 @@ export default function DayView() {
   const placeFollow = useCallback(() => {
     const page = pageRef.current;
     if (!page || !editor || editor.isDestroyed || !dirtyRef.current) return setFollow(null);
+    if (cornerSaves()) return setFollow(null); // always there already
     // moved, not new: a tap on it still counts right away
     if (!followNow.current) followShownAt.current = performance.now();
     const vv = window.visualViewport;
     const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-    // Phones: always in the bottom-right corner of what shows (above the keyboard when it is open).
-    if (getPhone()) {
-      // (in CSS, so it stays there by itself while the keyboard comes and goes: lib/viewport.ts)
-      setFollow((old) => old ?? { top: `calc(var(--vv-end, 100dvh) - ${20 + FOLLOW_H}px)`, right: 16 });
-      return;
-    }
     const pr = page.getBoundingClientRect();
     const edge = pr.right - 10; // the button's right edge
     let top: number;
@@ -1311,7 +1318,7 @@ export default function DayView() {
         <canvas ref={liveCanvas} className={css.liveInk} aria-hidden />
       </div>
 
-      <div className={css.toolbar} data-ui>
+      <div className={`${css.toolbar} ${corner && !canDraw ? css.toolbarLeft : ""}`} data-ui>
         {/* 사진: one per day */}
         <button
           type="button"
@@ -1415,6 +1422,24 @@ export default function DayView() {
         )}
       </div>
 
+      {/* phones: always there, lit up while something isn't saved yet */}
+      {corner && !picker && (
+        <button
+          type="button"
+          className={`${css.cornerSave} ${savedFlash && !dirty ? css.cornerDone : dirty ? css.cornerDirty : ""} ${canDraw ? css.cornerHigh : ""}`}
+          onClick={() => {
+            if (dirtyRef.current) return save();
+            // nothing new: put the keyboard away and say so
+            editor?.commands.blur();
+            setSavedFlash(true);
+            window.setTimeout(() => setSavedFlash(false), 1200);
+          }}
+          onPointerDown={(e) => e.preventDefault()} // keeps the keyboard and caret where they are until it saves
+          data-ui
+        >
+          <span aria-live="polite">{savedFlash && !dirty ? L("✓ 저장됨", "✓ Saved") : L("✓ 저장", "✓ Save")}</span>
+        </button>
+      )}
       {touch && follow && dirty && !picker && (
         <button
           type="button"
