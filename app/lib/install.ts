@@ -62,3 +62,23 @@ export function installOn(): InstallOn {
   if (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua)) return "mac-safari";
   return "desktop";
 }
+
+/**
+ * iPhone and iPad: where the button that starts it is on the screen, and which one.
+ * Safari 26 on iPhone keeps 공유 inside its ⋯ button at the bottom right; before that it's in the middle of the bottom bar.
+ */
+export type AppleBrowser = "safari26" | "safari" | "top" | "other";
+
+export function appleBrowser(): AppleBrowser {
+  const ua = navigator.userAgent;
+  if (installOn() === "ipad") return /FxiOS|EdgiOS|OPT\/|Whale/.test(ua) ? "other" : "top";
+  if (/CriOS/.test(ua)) return "top";
+  // (the system version in there is frozen: Safari's own tells)
+  const safari = !/FxiOS|EdgiOS|OPT\/|Whale|SamsungBrowser|DuckDuckGo|GSA\//.test(ua) && /Version\/(\d+)[\d.]* .*Safari/.exec(ua);
+  if (!safari) return "other";
+  return Number(safari[1]) >= 26 ? "safari26" : "safari";
+}
+
+/** Inside KakaoTalk: its own way to open a page in the phone's browser. Null anywhere else. */
+export const outOfKakao = (url: string) =>
+  /KAKAOTALK/i.test(navigator.userAgent) ? `kakaotalk://web/openExternal?url=${encodeURIComponent(url)}` : null;

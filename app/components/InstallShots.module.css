@@ -1,0 +1,67 @@
+.shot {
+  flex: none;
+  width: 120px;
+  height: 72px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.bar {
+  fill: var(--surface);
+  stroke: var(--line);
+}
+
+.field {
+  fill: var(--line-soft);
+}
+
+.line {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.mark {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hit {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+
+.hitLine {
+  fill: none;
+  stroke: var(--accent-text);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.text,
+.hitText {
+  font-size: 10px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.hitText {
+  fill: var(--accent-text);
+}
+
+.on {
+  fill: #34c759;
+}
+
+.hitDots {
+  stroke: var(--accent-text);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
