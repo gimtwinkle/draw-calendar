@@ -48,6 +48,17 @@ export class CalendarRoom extends DurableObject<Env> {
     }
   }
 
+  /** Not in the schedule any more (or, without a name, nobody is: it's gone): no more changes for them. */
+  async drop(userId?: string): Promise<void> {
+    for (const ws of this.ctx.getWebSockets(userId)) {
+      try {
+        ws.close(4001, "not a member");
+      } catch {
+        // closing already
+      }
+    }
+  }
+
   /** This person saved something, maybe with new things in it. */
   async wrote(cal: string, author: string, items: NewItem[]): Promise<void> {
     const key = `news:${author}`;

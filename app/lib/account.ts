@@ -278,6 +278,14 @@ export async function renameCalendar(id: string, name: string): Promise<void> {
   await refreshAccount();
 }
 
+/** Gone for everyone in it (whoever made it), or only for me. Another one opens. */
+export async function removeCalendar(id: string, how: "delete" | "leave"): Promise<void> {
+  if (how === "delete") await api(`/calendars/${id}`, { method: "DELETE" });
+  else await api(`/calendars/${id}/leave`, { method: "POST" });
+  localStorage.removeItem(ACTIVE);
+  await refreshAccount();
+}
+
 // ---------- this device's own pages ----------
 
 /** Add what was written on this device while signed out to the open schedule. */

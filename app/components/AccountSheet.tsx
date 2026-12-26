@@ -8,6 +8,7 @@ import {
   errText,
   leaveLocal,
   makeCalendar,
+  removeCalendar,
   renameCalendar,
   sendLoginLink,
   signInWith,
@@ -19,6 +20,7 @@ import { inviteByKakao, readyKakao, type Invited } from "../lib/kakao";
 import { installOn } from "../lib/install";
 import { turnOffPush, turnOnPush, usePush } from "../lib/push";
 import { authorColor, myName, useMyName } from "../lib/me";
+import GroupRemove from "./GroupRemove";
 import NameSetup from "./NameSetup";
 import ScheduleSetup from "./ScheduleSetup";
 import picker from "./StylePicker.module.css";
@@ -42,6 +44,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   const [copied, setCopied] = useState(false);
   const [askName, setAskName] = useState<"rename" | "invite" | null>(null);
   const [schedule, setSchedule] = useState<"new" | "rename" | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [full, setFull] = useState(false);
   /** what goes on once a name is set */
   const afterName = useRef<() => void>(() => {});
@@ -76,10 +79,10 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
 
   useEffect(() => {
     if (!onClose) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && (askName || schedule ? (setAskName(null), setSchedule(null)) : onClose());
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && (askName || schedule || removing ? (setAskName(null), setSchedule(null), setRemoving(false)) : onClose());
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, askName, schedule]);
+  }, [onClose, askName, schedule, removing]);
 
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
@@ -333,6 +336,13 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           )}
         </section>
 
+        {/* the only one stays: there is always one to write in */}
+        {cal && acct.calendars.length > 1 && (
+          <button type="button" className={css.removeGroup} disabled={busy} onClick={() => setRemoving(true)}>
+            {cal.owner === acct.userId ? L(`‘${cal.name}’ 그룹 삭제`, `Delete “${cal.name}”`) : L(`‘${cal.name}’ 그룹 나가기`, `Leave “${cal.name}”`)}
+          </button>
+        )}
+
         <button type="button" className={css.logout} onClick={() => run(signOut)}>
           {L("로그아웃", "Sign out")}
         </button>
@@ -349,6 +359,17 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
         </div>
         {body}
         {(error || acct.error) && <p className={css.error}>{error ?? acct.error}</p>}
+        {removing && cal && (
+          <GroupRemove
+            cal={cal}
+            how={cal.owner === acct.userId ? "delete" : "leave"}
+            onCancel={() => setRemoving(false)}
+            onDone={() => {
+              setRemoving(false);
+              void run(() => removeCalendar(cal.id, cal.owner === acct.userId ? "delete" : "leave"));
+            }}
+          />
+        )}
         {schedule && (
           <ScheduleSetup
             name={schedule === "rename" ? cal?.name : undefined}

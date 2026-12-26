@@ -313,7 +313,9 @@ export function plannerExtensions(ctx: PlannerContext) {
                 const after = prev;
                 prev = p;
                 // Name tag before every line: who wrote it, in that person's color.
-                if (ctx.showNames() && p.content.size > 0 && p.attrs.authorId) {
+                // (alone again after the others left: still on the lines they wrote)
+                const theirs = p.attrs.authorId !== me && p.attrs.authorName;
+                if ((ctx.showNames() || theirs) && p.content.size > 0 && p.attrs.authorId) {
                   const id = p.attrs.authorId as string;
                   const name =
                     (id === me ? ctx.myName() : null) ||
