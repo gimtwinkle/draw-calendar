@@ -178,6 +178,54 @@ app.put("/api/calendars/:cal", signedIn, async (c) => {
   return c.json({ ok: true });
 });
 
+/** Everyone always has one schedule to write in. */
+async function mustHaveAnother(c: C, cal: string) {
+  const other = await c.env.DB.prepare("select 1 from members where user_id = ? and calendar_id <> ?").bind(c.get("userId"), cal).first();
+  if (!other) throw new HttpError(400, "this is your only group");
+}
+
+/** Take a schedule away, with everything in it, for everyone: only for whoever made it. */
+app.delete("/api/calendars/:cal", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  await mustBeMember(c, cal);
+  await mustHaveAnother(c, cal);
+  // (all its rows in other tables go along: on delete cascade)
+  const res = await c.env.DB.prepare("delete from calendars where id = ? and owner = ?").bind(cal, c.get("userId")).run();
+  if (!res.meta.changes) throw new HttpError(403, "only the person who made it can delete it");
+  c.executionCtx.waitUntil(
+    (async () => {
+      await room(c.env, cal).broadcast(JSON.stringify({ members: true }));
+      await room(c.env, cal).drop();
+    })(),
+  );
+  return c.json({ ok: true });
+});
+
+/** Leave someone else's schedule. What this person wrote stays, under their name; their coming shifts don't (nobody else could take them off). */
+app.post("/api/calendars/:cal/leave", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  const me = c.get("userId");
+  const db = c.env.DB;
+  await mustBeMember(c, cal);
+  const owned = await db.prepare("select 1 from calendars where id = ? and owner = ?").bind(cal, me).first();
+  if (owned) throw new HttpError(403, "the person who made it can't leave");
+  await mustHaveAnother(c, cal);
+  await db.batch([
+    db
+      .prepare("update lines set author_name = coalesce((select name from profiles where id = ?2), author_name) where calendar_id = ?1 and author_id = ?2")
+      .bind(cal, me),
+    db.prepare("delete from shifts where calendar_id = ? and user_id = ? and day >= date('now')").bind(cal, me),
+    db.prepare("delete from members where calendar_id = ? and user_id = ?").bind(cal, me),
+  ]);
+  c.executionCtx.waitUntil(
+    (async () => {
+      await room(c.env, cal).drop(me);
+      await room(c.env, cal).broadcast(JSON.stringify({ members: true, shift: true }));
+    })(),
+  );
+  return c.json({ ok: true });
+});
+
 // ---------- notifications ----------
 
 /** This device wants to hear of new things in this person's shared schedules. */
