@@ -68,3 +68,115 @@
   line-height: 1.5;
   word-break: keep-all;
 }
+
+.steps small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* iPhone and iPad: a drawing for every step */
+.pictured li {
+  position: relative;
+  align-items: center;
+  gap: 14px;
+}
+
+.pictured li::before {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.out {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+/* the arrow to the browser's own button, and room for it beside the sheet */
+.arrow {
+  position: fixed;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 8px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  animation: nudge 0.9s ease-in-out infinite alternate;
+}
+
+.arrow svg {
+  width: 20px;
+  height: 20px;
+}
+
+.bottomRight .arrow {
+  right: 12px;
+  bottom: 14px;
+}
+
+.bottom .arrow {
+  left: 50%;
+  bottom: 14px;
+  translate: -50% 0;
+}
+
+.topRight .arrow {
+  right: 16px;
+  top: calc(12px + env(safe-area-inset-top));
+}
+
+.topRight .arrow svg {
+  rotate: 180deg;
+}
+
+.bottomRight .sheet,
+.bottom .sheet {
+  margin: 0 8px 68px;
+  max-height: calc(100dvh - 84px);
+  padding-bottom: 14px;
+  border-radius: 20px;
+}
+
+.topRight .sheet {
+  max-height: calc(100dvh - 72px);
+}
+
+@keyframes nudge {
+  to {
+    transform: translateY(7px);
+  }
+}
+
+.topRight .arrow {
+  animation-name: nudgeUp;
+}
+
+@keyframes nudgeUp {
+  to {
+    transform: translateY(-7px);
+  }
+}
+
+/* a phone on its side: the browser's bars are elsewhere */
+@media (orientation: landscape) and (max-height: 480px) {
+  .arrow {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow {
+    animation: none;
+  }
+}
