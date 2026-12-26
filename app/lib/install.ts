@@ -65,14 +65,15 @@ export function installOn(): InstallOn {
 
 /**
  * iPhone and iPad: where the button that starts it is on the screen, and which one.
- * Safari 26 on iPhone keeps 공유 inside its ⋯ button at the bottom right; before that it's in the middle of the bottom bar.
+ * Safari 26 on iPhone keeps 공유 behind the three lines left of the address at the bottom; before that it's in the middle
+ * of the bottom bar. Chrome on iPhone has it left of the address at the top.
  */
-export type AppleBrowser = "safari26" | "safari" | "top" | "other";
+export type AppleBrowser = "safari26" | "safari" | "chrome" | "top" | "other";
 
 export function appleBrowser(): AppleBrowser {
   const ua = navigator.userAgent;
   if (installOn() === "ipad") return /FxiOS|EdgiOS|OPT\/|Whale/.test(ua) ? "other" : "top";
-  if (/CriOS/.test(ua)) return "top";
+  if (/CriOS/.test(ua)) return "chrome";
   // (the system version in there is frozen: Safari's own tells)
   const safari = !/FxiOS|EdgiOS|OPT\/|Whale|SamsungBrowser|DuckDuckGo|GSA\//.test(ua) && /Version\/(\d+)[\d.]* .*Safari/.exec(ua);
   if (!safari) return "other";

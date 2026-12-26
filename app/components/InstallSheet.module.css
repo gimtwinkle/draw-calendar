@@ -120,9 +120,12 @@
   height: 20px;
 }
 
-.bottomRight .arrow {
-  right: 12px;
+/* above the left end of the address, past the back button */
+.bottomLeft .arrow {
+  left: 58px;
   bottom: 14px;
+  flex-direction: row-reverse;
+  padding: 8px 14px 8px 12px;
 }
 
 .bottom .arrow {
@@ -136,11 +139,19 @@
   top: calc(12px + env(safe-area-inset-top));
 }
 
+.topLeft .arrow {
+  left: 12px;
+  top: calc(12px + env(safe-area-inset-top));
+  flex-direction: row-reverse;
+  padding: 8px 14px 8px 12px;
+}
+
+.topLeft .arrow svg,
 .topRight .arrow svg {
   rotate: 180deg;
 }
 
-.bottomRight .sheet,
+.bottomLeft .sheet,
 .bottom .sheet {
   margin: 0 8px 68px;
   max-height: calc(100dvh - 84px);
@@ -148,6 +159,7 @@
   border-radius: 20px;
 }
 
+.topLeft .sheet,
 .topRight .sheet {
   max-height: calc(100dvh - 72px);
 }
@@ -158,6 +170,7 @@
   }
 }
 
+.topLeft .arrow,
 .topRight .arrow {
   animation-name: nudgeUp;
 }
