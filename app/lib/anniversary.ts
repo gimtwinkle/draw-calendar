@@ -1,5 +1,6 @@
 import KoreanLunarCalendar from "korean-lunar-calendar";
 import { toKey } from "./dates";
+import { L } from "./lang";
 
 export type AnnKind = "birthday" | "wedding" | "special";
 
@@ -19,9 +20,30 @@ export interface Anniversary {
 }
 
 export const ANN_KINDS: { kind: AnnKind; emoji: string; label: string; repeat: boolean }[] = [
-  { kind: "birthday", emoji: "🎂", label: "생일", repeat: true },
-  { kind: "wedding", emoji: "💍", label: "결혼기념일", repeat: true },
-  { kind: "special", emoji: "🎉", label: "기념일", repeat: false },
+  {
+    kind: "birthday",
+    emoji: "🎂",
+    get label() {
+      return L("생일", "Birthday");
+    },
+    repeat: true,
+  },
+  {
+    kind: "wedding",
+    emoji: "💍",
+    get label() {
+      return L("결혼기념일", "Wedding");
+    },
+    repeat: true,
+  },
+  {
+    kind: "special",
+    emoji: "🎉",
+    get label() {
+      return L("기념일", "Special day");
+    },
+    repeat: false,
+  },
 ];
 
 export const annEmoji = (k: AnnKind) => ANN_KINDS.find((x) => x.kind === k)?.emoji ?? "🎉";

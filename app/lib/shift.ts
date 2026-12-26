@@ -1,4 +1,5 @@
 import type { PeriodColor } from "./period";
+import { L } from "./lang";
 
 /**
  * Shift work marks: one per day, stamped right on the month page (no need to open the day).
@@ -14,13 +15,37 @@ export interface ShiftType {
 }
 
 export const DEFAULT_SHIFTS: ShiftType[] = [
-  { kind: "day", label: "주간", color: "yellow" },
-  { kind: "night", label: "야간", color: "purple" },
-  { kind: "off", label: "비번", color: "gray" },
+  {
+    kind: "day",
+    get label() {
+      return L("주간", "Day");
+    },
+    color: "yellow",
+  },
+  {
+    kind: "night",
+    get label() {
+      return L("야간", "Night");
+    },
+    color: "purple",
+  },
+  {
+    kind: "off",
+    get label() {
+      return L("비번", "Off");
+    },
+    color: "gray",
+  },
 ];
 
 /** was one of the marks at first: only for days that already have it */
-const REST: ShiftType = { kind: "rest", label: "휴무", color: "mint" };
+const REST: ShiftType = {
+  kind: "rest",
+  get label() {
+    return L("휴무", "Rest");
+  },
+  color: "mint",
+};
 
 export const MAX_SHIFT_TYPES = 12;
 export const MAX_SHIFT_LABEL = 8;

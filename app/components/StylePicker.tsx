@@ -18,6 +18,7 @@ import {
   type Option,
 } from "../lib/styles";
 import { textStyleClass } from "./textStyles";
+import { L } from "../lib/lang";
 import css from "./StylePicker.module.css";
 
 interface Props {
@@ -132,8 +133,8 @@ export default function StylePicker({
     else
       setAlert(
         r.reason === "clash"
-          ? "형광펜과 색연필은 둘 중 하나만 선택할 수 있어요."
-          : "최대 2개까지 선택할 수 있어요. 하나를 해제하고 골라 주세요.",
+          ? L("형광펜과 색연필은 둘 중 하나만 선택할 수 있어요.", "Highlighter and color pencil can't be used together.")
+          : L("최대 2개까지 선택할 수 있어요. 하나를 해제하고 골라 주세요.", "You can pick up to 2. Turn one off first."),
       );
   };
   const full = norm.length >= MAX_STYLES;
@@ -223,7 +224,8 @@ export default function StylePicker({
           <strong>{title}</strong>
           {!locked && !pen && (
             <span className={css.count}>
-              {norm.length}/{MAX_STYLES} 선택{norm.length === 0 ? " · 지금은 기본 글씨" : ""}
+              {L(`${norm.length}/${MAX_STYLES} 선택`, `${norm.length} of ${MAX_STYLES}`)}
+              {norm.length === 0 ? L(" · 지금은 기본 글씨", " · plain for now") : ""}
             </span>
           )}
         </div>
@@ -238,17 +240,17 @@ export default function StylePicker({
               ) : (
                 <>
                   {norm.includes("sticker") && <span className={css.previewSticker}>{sticker}</span>}
-                  <span className={`${textStyleClass(norm)} ${struck ? css.struck : ""}`}>미리보기 · 3시 병원</span>
+                  <span className={`${textStyleClass(norm)} ${struck ? css.struck : ""}`}>{L("미리보기 · 3시 병원", "Preview · 3pm Dentist")}</span>
                 </>
               )}
             </div>
           )}
 
-          {locked && <p className={css.lockNote}>다른 사람이 쓴 줄이에요. 줄바꿈과 취소선만 할 수 있어요.</p>}
+          {locked && <p className={css.lockNote}>{L("다른 사람이 쓴 줄이에요. 줄바꿈과 취소선만 할 수 있어요.", "Someone else wrote this line. You can cross it out or write below it.")}</p>}
 
           {onStrike && (
             <label className={`${css.row} ${css.strikeRow}`}>
-              <span className={css.struck}>이 줄 취소선</span>
+              <span className={css.struck}>{L("이 줄 취소선", "Cross out this line")}</span>
               <input type="checkbox" checked={!!struck} onChange={() => onStrike(!struck)} />
               <span className={css.check} aria-hidden>
                 ✓
@@ -258,7 +260,7 @@ export default function StylePicker({
 
           {locked && onAddBelow && (
             <button type="button" className={css.addBelow} onClick={onAddBelow}>
-              ↵ 이 줄 아래에 새 줄 쓰기
+              {L("↵ 이 줄 아래에 새 줄 쓰기", "↵ Write a new line below")}
             </button>
           )}
 
@@ -272,14 +274,16 @@ export default function StylePicker({
 
           {!locked && !pen && (
             <p className={css.hint}>
-              최대 2개까지 함께 적용돼요. 얇은·두꺼운 글씨를 같이 고르면 두꺼운 글씨로 보이고, 형광펜과 색연필은 둘 중
-              하나만 돼요.
+              {L(
+                "최대 2개까지 함께 적용돼요. 얇은·두꺼운 글씨를 같이 고르면 두꺼운 글씨로 보이고, 형광펜과 색연필은 둘 중 하나만 돼요.",
+                "Up to 2 at once. Thin with bold shows as bold, and only one of highlighter and color pencil works at a time.",
+              )}
             </p>
           )}
         </div>
         <div className={css.footer}>
           <button type="button" className={css.done} onClick={onClose}>
-            완료
+            {L("완료", "Done")}
           </button>
         </div>
 
@@ -288,7 +292,7 @@ export default function StylePicker({
             <div className={css.alert} role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
               <p>{alert}</p>
               <button type="button" onClick={() => setAlert(null)} autoFocus>
-                확인
+                {L("확인", "OK")}
               </button>
             </div>
           </div>

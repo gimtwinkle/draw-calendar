@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { WEEKDAYS, addDays } from "../lib/dates";
+import { addDays, weekdays } from "../lib/dates";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
 import { styledRest } from "../lib/runs";
@@ -12,7 +12,10 @@ import { shiftsOn, type ShiftBook } from "../lib/shift";
 import ShiftMarks from "./ShiftMarks";
 import InkThumb from "./InkThumb";
 import { textStyleClass } from "./textStyles";
+import type { Friend } from "./Characters";
+import { DayArt } from "./ForestDecor";
 import SnapPager from "./SnapPager";
+import { L } from "../lib/lang";
 import css from "./WeekList.module.css";
 
 /** 주: weeks stacked up and down; drag to the next one and let go, it snaps into place. */
@@ -25,8 +28,11 @@ export default function WeekList({
   today,
   flash,
   who,
+  friend,
   onWeek,
 }: {
+  /** a design theme's character, drawn on the days */
+  friend?: Friend;
   start: string;
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
@@ -54,6 +60,7 @@ export default function WeekList({
           today={today}
           flash={flash}
           who={who}
+          friend={friend}
         />
       )}
     />
@@ -73,7 +80,9 @@ function WeekPage({
   today,
   flash,
   who,
+  friend,
 }: {
+  friend?: Friend;
   start: string;
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
@@ -114,9 +123,10 @@ function WeekPage({
               .filter(Boolean)
               .join(" ")}
           >
+            {friend && <DayArt friend={friend} date={d} plain={outside || entries.length > 0 || ink} />}
             <span className={css.top}>
               <span className={css.num}>{Number(d.slice(8))}</span>
-              <span className={css.dow}>{WEEKDAYS[dow]}</span>
+              <span className={css.dow}>{weekdays()[dow]}</span>
               <ShiftMarks marks={marks} everyone={!who} className={css.shifts} each={css.shift} />
             </span>
             {(holiday || dayAnns.length > 0 || dayPeriods.length > 0) && (
@@ -157,7 +167,7 @@ function WeekPage({
                 <InkThumb strokes={doc!.strokes} />
               </span>
             )}
-            {ink && entries.length > 0 && <span className={css.inkLabel}>✎ 손글씨</span>}
+            {ink && entries.length > 0 && <span className={css.inkLabel}>{L("✎ 손글씨", "✎ Handwriting")}</span>}
           </Link>
         );
       })}

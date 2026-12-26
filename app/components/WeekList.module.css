@@ -267,3 +267,27 @@
     font-size: 15.5px;
   }
 }
+
+/* 날짜숲 */
+.cell {
+  position: relative;
+  isolation: isolate; /* a drawing on the day sits behind its words */
+}
+
+:global(html[data-theme^="forest"]) .cell {
+  border-radius: 11px;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+:global(html[data-theme^="forest"]) .cell:not(.today) {
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+:global(html[data-theme^="forest"]) .page {
+  gap: 4px;
+}
+
+:global(html[data-theme^="forest"]) .outside {
+  background: var(--away);
+}

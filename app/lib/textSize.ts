@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { TEXT_SIZE_KEY as KEY } from "./themes";
+import { L } from "./lang";
 
 /**
  * How big the calendar's writing is: the day numbers and what's written under them.
@@ -9,9 +10,33 @@ import { TEXT_SIZE_KEY as KEY } from "./themes";
 export type TextSize = "normal" | "large" | "xlarge";
 
 export const TEXT_SIZES: { id: TextSize; name: string; desc: string }[] = [
-  { id: "normal", name: "1번 기본", desc: "한 달이 한눈에" },
-  { id: "large", name: "2번 크게", desc: "글씨가 또렷하게" },
-  { id: "xlarge", name: "3번 아주 크게", desc: "멀리서도 잘 보이게" },
+  {
+    id: "normal",
+    get name() {
+      return L("1번 기본", "1 Normal");
+    },
+    get desc() {
+      return L("한 달이 한눈에", "The month at a glance");
+    },
+  },
+  {
+    id: "large",
+    get name() {
+      return L("2번 크게", "2 Large");
+    },
+    get desc() {
+      return L("글씨가 또렷하게", "Clearer words");
+    },
+  },
+  {
+    id: "xlarge",
+    get name() {
+      return L("3번 아주 크게", "3 Extra large");
+    },
+    get desc() {
+      return L("멀리서도 잘 보이게", "Easy to read from afar");
+    },
+  },
 ];
 
 /** The sizes in a month cell, for the picker's samples: [day number, writing] in px. */

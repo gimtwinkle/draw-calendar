@@ -149,3 +149,45 @@
   background: var(--ink);
   z-index: -1;
 }
+
+/* 날짜숲 (see globals.css and ForestDecor) */
+:global(html[data-theme^="forest"]) .wrap {
+  position: relative;
+  max-width: none;
+  padding-inline: max(14px, calc((100% - 1200px) / 2));
+  padding-bottom: calc(var(--woods) + 24px);
+}
+
+:global(html[data-theme^="forest"]) .month {
+  border-color: var(--edge);
+}
+
+:global(html[data-theme^="forest"]) .current {
+  border-color: var(--accent);
+}
+
+:global(html[data-theme="forest-ebu"]) .header {
+  position: relative;
+  align-items: flex-end;
+  height: calc(268 * var(--u));
+  margin-bottom: 10px;
+  padding: 0 0 calc(56 * var(--u)) calc(60 * var(--u));
+}
+
+:global(html[data-theme="forest-wari"]) .wrap {
+  padding-top: calc(16px + var(--safe-top));
+}
+
+:global(html[data-theme="forest-wari"]) .header {
+  position: relative;
+  margin: 0 calc(240 * var(--u)) calc(150 * var(--u)) 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--pill);
+}
+
+@media (min-width: 700px) {
+  :global(html[data-theme="forest-ebu"]) .header {
+    padding-bottom: 52px;
+  }
+}

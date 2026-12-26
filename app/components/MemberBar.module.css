@@ -1,4 +1,6 @@
 .bar {
+  position: relative;
+  z-index: 2; /* over a design theme's drawings */
   flex: none;
   display: flex;
   gap: 6px;

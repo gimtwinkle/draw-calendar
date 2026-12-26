@@ -1,0 +1,135 @@
+/* The woods are drawn in units of a 1199-wide picture; --u is one of them (set in globals.css). */
+.scene {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.front {
+  z-index: 1;
+}
+
+.corner {
+  position: absolute;
+  overflow: visible;
+}
+
+.topLeft {
+  left: 0;
+  top: var(--safe-top);
+  width: calc(560 * var(--u));
+}
+
+.topRight {
+  right: 0;
+  top: calc(6px + var(--safe-top));
+  width: calc(399 * var(--u));
+}
+
+:global(html[data-theme="forest-wari"]) .topRight {
+  top: var(--safe-top);
+  width: calc(459 * var(--u));
+}
+
+.bottomLeft {
+  left: 0;
+  bottom: 0;
+  width: calc(420 * var(--u));
+}
+
+.bottomRight {
+  right: 0;
+  bottom: 0;
+  width: calc(380 * var(--u));
+}
+
+/* leaning on the tabs */
+.lying,
+.peeking,
+.tabSprout {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.lying {
+  left: calc(484 * var(--u));
+  bottom: calc(100% - 20 * var(--u));
+  width: calc(308 * var(--u));
+}
+
+.peeking {
+  left: calc(34 * var(--u));
+  bottom: calc(-22 * var(--u));
+  width: calc(268 * var(--u));
+}
+
+.tabSprout {
+  left: calc(308 * var(--u));
+  bottom: 0;
+  width: calc(46 * var(--u));
+}
+
+/* on the days */
+.big,
+.little {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.big {
+  left: 1px;
+  right: 1px;
+  bottom: 2px;
+  width: calc(100% - 2px);
+  height: min(40%, 64px); /* never up to the number */
+  opacity: 0.38; /* faint, like a print on the paper: the days are for writing */
+}
+
+.little {
+  right: 4px;
+  bottom: 3px;
+  width: 14px;
+  height: min(24%, 20px);
+  opacity: 0.45;
+}
+
+@media (min-width: 700px) {
+  .big {
+    bottom: 3px;
+    height: min(48%, 82px);
+  }
+  .little {
+    right: 9px;
+    bottom: 5px;
+    width: 21px;
+    height: min(28%, 30px);
+  }
+}
+
+@media (min-width: 700px) {
+  .lying {
+    left: 384px;
+  }
+}
+
+/* the year page has no tabs: 에부 lies above the months, 와리 looks over them */
+header > .peeking {
+  bottom: calc(-168 * var(--u));
+}
+
+header > .tabSprout {
+  bottom: calc(-146 * var(--u));
+}
+
+header > .lying {
+  left: calc(640 * var(--u));
+  bottom: calc(-40 * var(--u));
+}

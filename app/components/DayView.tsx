@@ -6,7 +6,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { addDays, dayTitle, fromKey } from "../lib/dates";
+import { addDays, dayTitle, fromKey, monthName } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
 import { getPad, getTouch, getPhone, useIsPad, useIsTouch } from "../lib/device";
@@ -52,6 +52,7 @@ import { LiveInk } from "../lib/liveInk";
 import PencilGrain, { PENCIL_FILTER } from "./PencilGrain";
 import StylePicker from "./StylePicker";
 import { textStyleClass } from "./textStyles";
+import { L } from "../lib/lang";
 import css from "./DayView.module.css";
 
 type PickerTarget =
@@ -395,7 +396,7 @@ export default function DayView() {
   // Shows a moment after you stop writing, at the right edge in a free spot by the line you wrote
   // (or right after your handwriting), never on top of words, the top bar, the toolbar or the keyboard.
   const [follow, setFollow] = useState<{ top: number | string; right: number } | null>(null);
-  /** where 저장 was tapped, for a moment of "✓ 저장됨" there */
+  /** where 저장 was tapped, for a moment of L("✓ 저장됨", "✓ Saved") there */
   const [savedAt, setSavedAt] = useState<{ top: number | string; right: number } | null>(null);
   // Computers save with ⌘/Ctrl+S, so the floating 저장 button is for touch screens only.
   const touch = useIsTouch();
@@ -430,7 +431,7 @@ export default function DayView() {
     try {
       await saveDay(dateRef.current, { entries, strokes: strokesRef.current, updatedAt: clock() });
     } catch (e) {
-      say(`서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. (${errText(e)})`);
+      say(L(`서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. (${errText(e)})`, `Couldn't save to the server. Please check your connection. (${errText(e)})`));
     }
   }, [say]);
 
@@ -703,7 +704,7 @@ export default function DayView() {
         editor.view.dispatch(tr);
         focusView(editor);
       }
-      say("취소선 그은 줄 바로 아래에 정정 내용을 먼저 써 주세요.");
+      say(L("취소선 그은 줄 바로 아래에 정정 내용을 먼저 써 주세요.", "First write the correction right below the crossed-out line."));
       return;
     }
     setNotice(null);
@@ -732,7 +733,7 @@ export default function DayView() {
       typedSinceTap.current = true; // typing between two taps means it wasn't a double tap
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        if (followNow.current) setSavedAt(followNow.current); // "✓ 저장됨" where the writing is
+        if (followNow.current) setSavedAt(followNow.current); // L("✓ 저장됨", "✓ Saved") where the writing is
         save();
         return;
       }
@@ -915,7 +916,7 @@ export default function DayView() {
         setPicker(null);
         focusNow(editor, line.pos + line.node.nodeSize + 1);
       } else addLineBelow(corrected);
-      say("취소선은 수정으로 쳐요. 바로 아래 줄에 정정 내용을 써 주세요.");
+      say(L("취소선은 수정으로 쳐요. 바로 아래 줄에 정정 내용을 써 주세요.", "Crossing out counts as a correction. Write the new text on the line below."));
     }
   };
 
@@ -1169,8 +1170,8 @@ export default function DayView() {
   if (!valid) {
     return (
       <main className={css.empty}>
-        <p>날짜를 찾을 수 없어요.</p>
-        <Link href="/">달력으로</Link>
+        <p>{L("날짜를 찾을 수 없어요.", "There's no such day.")}</p>
+        <Link href="/">{L("달력으로", "To the calendar")}</Link>
       </main>
     );
   }
@@ -1204,7 +1205,7 @@ export default function DayView() {
       setPhotoOf({ day: date, data });
       await savePhoto(date, data);
     } catch (err) {
-      say(`사진을 넣지 못했어요. ${errText(err)}`);
+      say(L(`사진을 넣지 못했어요. ${errText(err)}`, `Couldn't add the photo. ${errText(err)}`));
     } finally {
       setPhotoBusy(false);
     }
@@ -1215,7 +1216,7 @@ export default function DayView() {
     try {
       await savePhoto(date, null);
     } catch (err) {
-      say(`사진을 지우지 못했어요. ${errText(err)}`);
+      say(L(`사진을 지우지 못했어요. ${errText(err)}`, `Couldn't delete the photo. ${errText(err)}`));
     }
   };
 
@@ -1225,19 +1226,19 @@ export default function DayView() {
       <div className={css.top} ref={topRef}>
         <header className={css.header}>
           <Link className={css.back} href={`/?m=${month}&w=${date}`}>
-            ‹ {Number(month.slice(5))}월
+            ‹ {monthName(Number(month.slice(5)) - 1, true)}
           </Link>
           <div className={css.titleBox}>
-            <Link className={css.dayNav} href={`/day/${addDays(date, -1)}`} aria-label="전날">
+            <Link className={css.dayNav} href={`/day/${addDays(date, -1)}`} aria-label={L("전날", "Previous day")}>
               ‹
             </Link>
             <h1 className={css.title}>{dayTitle(date)}</h1>
-            <Link className={css.dayNav} href={`/day/${addDays(date, 1)}`} aria-label="다음날">
+            <Link className={css.dayNav} href={`/day/${addDays(date, 1)}`} aria-label={L("다음날", "Next day")}>
               ›
             </Link>
           </div>
           <button type="button" className={css.annAdd} onClick={() => setAnnOpen(true)} data-ui>
-            🎉 기념일
+            {L("🎉 기념일", "🎉 Special day")}
           </button>
         </header>
 
@@ -1263,7 +1264,7 @@ export default function DayView() {
             {anniversariesOn(anns, date).map((a) => (
               <button key={a.id} type="button" className={css.ann} onClick={() => setAnnOpen(true)}>
                 {annEmoji(a.kind)} {a.title}
-                {a.calendar === "lunar" && <small> 음력</small>}
+                {a.calendar === "lunar" && <small> {L("음력", "lunar")}</small>}
               </button>
             ))}
           </div>
@@ -1272,7 +1273,7 @@ export default function DayView() {
 
       {/* the day's photo (one at most): tap to see it whole, change it or take it off */}
       {photo && (
-        <button type="button" className={css.photo} onClick={() => setPhotoOpen(true)} data-ui aria-label="사진 크게 보기">
+        <button type="button" className={css.photo} onClick={() => setPhotoOpen(true)} data-ui aria-label={L("사진 크게 보기", "See the photo large")}>
           {/* eslint-disable-next-line @next/next/no-img-element -- the day's own photo, a data URL */}
           <img src={photo} alt="" />
         </button>
@@ -1318,15 +1319,15 @@ export default function DayView() {
           onPointerDown={(ev) => ev.preventDefault()}
           onClick={() => (photo ? setPhotoOpen(true) : photoInput.current?.click())}
           disabled={photoBusy}
-          aria-label={photo ? "사진 보기" : "사진 넣기"}
-          title={photo ? "사진 보기" : "사진 넣기 (하루에 한 장)"}
+          aria-label={photo ? L("사진 보기", "See the photo") : L("사진 넣기", "Add a photo")}
+          title={photo ? L("사진 보기", "See the photo") : L("사진 넣기 (하루에 한 장)", "Add a photo (one a day)")}
         >
           {/* a camera */}
           <svg className={css.toolIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
             <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" />
             <circle cx="12" cy="12.5" r="3.4" />
           </svg>
-          <span className={css.toolLabel}>{photoBusy ? "넣는 중…" : "사진"}</span>
+          <span className={css.toolLabel}>{photoBusy ? L("넣는 중…", "Adding…") : L("사진", "Photo")}</span>
         </button>
         <input
           ref={photoInput}
@@ -1345,11 +1346,11 @@ export default function DayView() {
             // keep the caret / selection (and the phone keyboard) where it is
             onPointerDown={(ev) => ev.preventDefault()}
             onClick={() => sel && openPickerFor({ from: sel.from, to: sel.to })}
-            title={chipRange ? "선택한 글씨 스타일" : "앞으로 쓸 글씨 스타일"}
+            title={chipRange ? L("선택한 글씨 스타일", "Style of the selected words") : L("앞으로 쓸 글씨 스타일", "Style of what you write next")}
           >
-            <span className={textStyleClass(chipStyles)}>가</span>
+            <span className={textStyleClass(chipStyles)}>{L("가", "A")}</span>
             <span className={css.styleChipLabel}>
-              {chipRange ? "선택: " : ""}
+              {chipRange ? L("선택: ", "Selected: ") : ""}
               {styleLabel(chipStyles.filter((s) => s !== "sticker"))}
             </span>
           </button>
@@ -1369,22 +1370,22 @@ export default function DayView() {
             focusNow(editor, "end");
           }}
           aria-pressed={typing}
-          title="키보드로 쓰기 (빈 곳을 손가락으로 눌러도 돼요)"
+          title={L("키보드로 쓰기 (빈 곳을 손가락으로 눌러도 돼요)", "Type with the keyboard (or tap an empty spot)")}
         >
-          ⌨︎<span className={css.toolLabel}>타이핑</span>
+          ⌨︎<span className={css.toolLabel}>{L("타이핑", "Type")}</span>
         </button>
         <button
           type="button"
           className={css.tool}
           onClick={() => setPicker({ kind: "pen" })}
-          aria-label="펜 스타일"
-          title="펜 스타일"
+          aria-label={L("펜 스타일", "Pen style")}
+          title={L("펜 스타일", "Pen style")}
         >
           <span
             className={css.penDot}
             style={{ background: pen.color, width: pen.highlighter ? 18 : 10, opacity: pen.highlighter ? 0.7 : 1 }}
           />
-          <span className={css.toolLabel}>펜</span>
+          <span className={css.toolLabel}>{L("펜", "Pen")}</span>
         </button>
         <button
           type="button"
@@ -1394,20 +1395,20 @@ export default function DayView() {
             setFingerDraw((v) => !v);
           }}
           aria-pressed={fingerDraw}
-          title="손가락·마우스로 필기 (펜슬은 항상 필기)"
+          title={L("손가락·마우스로 필기 (펜슬은 항상 필기)", "Draw with a finger or the mouse (the pencil always draws)")}
         >
-          ✍︎<span className={css.toolLabel}>손필기</span>
+          ✍︎<span className={css.toolLabel}>{L("손필기", "Draw")}</span>
         </button>
         <button
           type="button"
           className={`${css.tool} ${eraser ? css.on : ""}`}
           onClick={() => setEraser((v) => !v)}
           aria-pressed={eraser}
-          title="지우개"
+          title={L("지우개", "Eraser")}
         >
-          ⌫<span className={css.toolLabel}>지우개</span>
+          ⌫<span className={css.toolLabel}>{L("지우개", "Eraser")}</span>
         </button>
-        <button type="button" className={css.tool} onClick={undo} disabled={undoCount === 0} title="필기 되돌리기">
+        <button type="button" className={css.tool} onClick={undo} disabled={undoCount === 0} title={L("필기 되돌리기", "Undo drawing")}>
           ↶
         </button>
         </>
@@ -1428,20 +1429,20 @@ export default function DayView() {
           onPointerDown={(e) => e.preventDefault()} // keeps the keyboard and caret where they are until it saves
           data-ui
         >
-          ✓ 저장
+          {L("✓ 저장", "✓ Save")}
         </button>
       )}
       {savedFlash && savedAt && !dirty && (
         <span className={css.followSaved} style={{ top: savedAt.top, right: savedAt.right }} aria-live="polite">
-          ✓ 저장됨
+          {L("✓ 저장됨", "✓ Saved")}
         </span>
       )}
 
       {picker?.kind === "pen" && (
         <StylePicker
           pen
-          title="펜 고르기"
-          subtitle="이미 그린 필기는 그대로예요. 필기하다가 두 번 톡톡 치면 언제든 이 창이 열려요."
+          title={L("펜 고르기", "Choose a pen")}
+          subtitle={L("이미 그린 필기는 그대로예요. 필기하다가 두 번 톡톡 치면 언제든 이 창이 열려요.", "What you've drawn stays as it is. Double-tap while drawing to open this any time.")}
           styles={penStyles}
           sticker={penSticker}
           onChange={(styles, sticker) => {
@@ -1454,11 +1455,11 @@ export default function DayView() {
 
       {picker?.kind === "current" && (
         <StylePicker
-          title="앞으로 쓸 글씨 (최대 2개)"
+          title={L("앞으로 쓸 글씨 (최대 2개)", "What you write next (up to 2)")}
           subtitle={
             getTouch()
-              ? "이미 쓴 글씨는 그대로예요. 지금부터 쓰는 글씨만 바뀌어요."
-              : "이미 쓴 글씨는 그대로예요. 단어를 두 번 클릭하면 그 단어만, 드래그로 선택한 뒤 두 번 클릭하면 선택한 만큼만 바뀌어요."
+              ? L("이미 쓴 글씨는 그대로예요. 지금부터 쓰는 글씨만 바뀌어요.", "Words already written stay the same. Only what you write from now on changes.")
+              : L("이미 쓴 글씨는 그대로예요. 단어를 두 번 클릭하면 그 단어만, 드래그로 선택한 뒤 두 번 클릭하면 선택한 만큼만 바뀌어요.", "Words already written stay the same. Double-click a word to change just that word, or select some and double-click to change those.")
           }
           styles={current.styles}
           sticker={current.sticker}
@@ -1471,7 +1472,7 @@ export default function DayView() {
 
       {picker?.kind === "range" && rangeInfo && (
         <StylePicker
-          title="선택한 글씨 (최대 2개)"
+          title={L("선택한 글씨 (최대 2개)", "Selected words (up to 2)")}
           styles={rangeInfo.styles}
           sticker={rangeInfo.sticker ?? current.sticker}
           onChange={(styles, sticker) => restyleRange(picker.from, picker.to, styles, sticker)}
@@ -1483,7 +1484,7 @@ export default function DayView() {
 
       {picker?.kind === "locked" && lockedLine && isForeign(lockedLine.node, me) && (
         <StylePicker
-          title="다른 사람이 쓴 줄"
+          title={L("다른 사람이 쓴 줄", "Someone else's line")}
           styles={[]}
           sticker="⭐"
           locked
@@ -1511,7 +1512,7 @@ export default function DayView() {
       {photoOpen && photo && (
         <div className={css.photoView} onClick={() => setPhotoOpen(false)} data-nogesture data-ui>
           {/* eslint-disable-next-line @next/next/no-img-element -- the day's own photo, a data URL */}
-          <img src={photo} alt={`${dayTitle(date)} 사진`} onClick={(e) => e.stopPropagation()} />
+          <img src={photo} alt={L(`${dayTitle(date)} 사진`, `Photo of ${dayTitle(date)}`)} onClick={(e) => e.stopPropagation()} />
           <div className={css.photoActions} onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
@@ -1520,13 +1521,13 @@ export default function DayView() {
                 photoInput.current?.click();
               }}
             >
-              바꾸기
+              {L("바꾸기", "Replace")}
             </button>
             <button type="button" className={css.photoRemove} onClick={removePhoto}>
-              지우기
+              {L("지우기", "Delete")}
             </button>
             <button type="button" onClick={() => setPhotoOpen(false)}>
-              닫기
+              {L("닫기", "Close")}
             </button>
           </div>
         </div>
