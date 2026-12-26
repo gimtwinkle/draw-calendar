@@ -33,6 +33,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
+        {/* outside LangRoot, so it is never taken away: see globals.css */}
+        <div className="top-edge" aria-hidden />
         <LangRoot>{children}</LangRoot>
       </body>
     </html>

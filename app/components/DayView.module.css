@@ -14,9 +14,7 @@
   top: var(--vv-top, 0px); /* stays in sight when the keyboard pushes the page up */
   z-index: 10;
   flex: none;
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--paper); /* solid, with no blur: see .top-edge in globals.css */
 }
 
 .header {
@@ -76,6 +74,13 @@
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
   border: 1px solid var(--line-soft);
+}
+
+/* phones: room for 저장 at the right */
+.toolbarLeft {
+  left: calc(16px + env(safe-area-inset-left));
+  transform: none;
+  max-width: calc(100vw - 136px);
 }
 
 .tool {
@@ -437,6 +442,54 @@
   from {
     opacity: 0;
     transform: translateY(-4px);
+  }
+}
+
+/* Phones: 저장 always in the bottom-right corner, in line with the toolbar. While the keyboard is up it sits just
+   above it: --vv-end is where the visible part ends, followed as the keyboard slides (lib/viewport.ts). */
+.cornerSave {
+  position: fixed;
+  z-index: 21;
+  right: calc(16px + env(safe-area-inset-right));
+  top: min(calc(var(--vv-end, 100dvh) - 52px), calc(100dvh - 59px - env(safe-area-inset-bottom)));
+  height: 40px;
+  min-width: 84px;
+  padding: 0 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cornerSave:active {
+  transform: scale(0.96);
+}
+
+.cornerDirty {
+  background: var(--accent);
+  color: #fff;
+}
+
+.cornerDone {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+/* a tablet's narrow window: the toolbar fills the bottom, so above it */
+.cornerHigh {
+  top: min(calc(var(--vv-end, 100dvh) - 52px), calc(100dvh - 114px - env(safe-area-inset-bottom)));
+}
+
+/* so the last lines can be scrolled up past the keyboard and 저장 */
+@media (max-width: 699px) {
+  :global(html[data-keyboard]) .editor {
+    padding-bottom: 60dvh;
   }
 }
 
