@@ -11,15 +11,15 @@ import { lunarLabel } from "../lib/lunar";
 import { loadAnniversaries, loadDays, loadPeriods, loadShifts, savePeriods, saveShifts, saveShiftTypes } from "../lib/store";
 import { putBack, type Cleared } from "../lib/clear";
 import ClearSheet from "./ClearSheet";
-import { NO_SHIFTS, keepUsed, shiftBg, shiftsOn, type ShiftType } from "../lib/shift";
-import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
+import { keepUsed, shiftBg, shiftsOn, type ShiftBook, type ShiftType } from "../lib/shift";
+import { annEmoji, anniversariesOn } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
 import { setSetting, useSetting } from "../lib/settings";
 import { closeAsk, useAccount } from "../lib/account";
 import { watchCalendar } from "../lib/remote";
+import { NOTHING, see, useSeen } from "../lib/lastSeen";
 import AccountSheet from "./AccountSheet";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
-import type { DayDoc } from "../lib/types";
 import CellWords from "./CellWords";
 import InkThumb from "./InkThumb";
 import NameSetup from "./NameSetup";
@@ -38,6 +38,7 @@ import { docsBy, periodsBy, useMemberView, viewMember } from "../lib/memberView"
 import ThemeSheet from "./ThemeSheet";
 import ImageSheet from "./ImageSheet";
 import InstallSheet from "./InstallSheet";
+import PushAsk from "./PushAsk";
 import { useIsApp } from "../lib/install";
 import { DayArt, Scene, TabFriend } from "./ForestDecor";
 import { L } from "../lib/lang";
@@ -46,7 +47,8 @@ import css from "./MonthView.module.css";
 /** How long the title is held before the image sheet opens. */
 const HOLD_IMAGE_MS = 1000;
 
-const NO_DOCS: Record<string, DayDoc> = {};
+/** no answer: what was there stays */
+const offline = () => {};
 
 export default function MonthView() {
   const address = useSearchParams();
@@ -87,8 +89,8 @@ export default function MonthView() {
     flashTimer.current = window.setTimeout(() => setFlash(false), 2400);
   };
   // Every day loaded so far (this month, the ones above and below, the weeks around), for this schedule.
-  const [cache, setCache] = useState<{ source: string; docs: Record<string, DayDoc> }>({ source: "", docs: {} });
-  const [anns, setAnns] = useState<Anniversary[]>([]);
+  // What was shown last is there from the start, and the fresh data takes its place (lib/lastSeen.ts).
+  const last = useSeen();
   const isPhone = useIsPhone();
   // 음력 is off on phones unless switched on; small cells have no room for it.
   const showLunar = useSetting("showLunar", !isPhone);
@@ -96,7 +98,10 @@ export default function MonthView() {
   const source =
     acct.status === "loading" ? "loading" : acct.status === "ready" && acct.calendarId ? acct.calendarId : "local";
   const [rev, setRev] = useState(0); // bumped when someone changes something
-  const allDocs = cache.source === source ? cache.docs : NO_DOCS;
+  // (signed out, this device's own pages can be shown while the server is still asked)
+  const seen = last.source === source || (source === "loading" && last.source === "local") ? last : NOTHING;
+  const { docs: allDocs, anns, periods, shifts } = seen;
+  const setShifts = (change: (old: ShiftBook) => ShiftBook) => see(source, (old) => ({ shifts: change(old.shifts) }));
   // sharing: one member's schedule, or everyone's
   const who = useMemberView();
   const docs = useMemo(() => docsBy(allDocs, who), [allDocs, who]);
@@ -145,10 +150,8 @@ export default function MonthView() {
   };
 
   // Period schedules: drag across days to make one; tap its bar to change it.
-  const [periods, setPeriods] = useState<Period[]>([]);
   const [periodSheet, setPeriodSheet] = useState<{ start: string; end: string; period?: Period } | null>(null);
   // Shift marks (주간·야간·비번, or people's own): with 근무 on, tapping a day stamps it (dragging stamps a run of days).
-  const [shifts, setShifts] = useState(NO_SHIFTS);
   const [stamping, setStamping] = useState(false);
   const stamps = shifts.types.filter((t) => !t.hidden);
   const [chosen, setStamp] = useState<string | null>("day"); // null: 지우기
@@ -228,7 +231,7 @@ export default function MonthView() {
     to: drag.range.a < drag.range.b ? drag.range.b : drag.range.a,
   };
   const keepPeriods = (list: Period[]) => {
-    setPeriods(list);
+    see(source, () => ({ periods: list }));
     setPeriodSheet(null);
     void savePeriods(list);
   };
@@ -250,30 +253,34 @@ export default function MonthView() {
     const dates = weekly
       ? Array.from({ length: 23 }, (_, i) => addDays(week, i - 8))
       : [...new Set([-1, 0, 1].flatMap((n) => monthGrid(yy, mm + n)))];
-    loadDays(dates).then((d) => {
-      if (!alive) return;
-      setCache((c) => {
-        if (c.source !== source) return { source, docs: d };
-        const docs = { ...c.docs };
-        for (const k of dates) delete docs[k]; // emptied since: they don't come back
-        return { source, docs: { ...docs, ...d } };
-      });
-    });
+    loadDays(dates).then(
+      (d) =>
+        alive &&
+        see(
+          source,
+          (old) => {
+            const docs = { ...old.docs };
+            for (const k of dates) delete docs[k]; // emptied since: they don't come back
+            return { docs: { ...docs, ...d } };
+          },
+          dates,
+        ),
+      offline,
+    );
     return () => {
       alive = false;
     };
   }, [weekly, week, cur, source, rev]);
 
   useEffect(() => {
-    if (source !== "loading") loadAnniversaries().then(setAnns);
-  }, [source, rev]);
-
-  useEffect(() => {
-    if (source !== "loading") loadPeriods().then(setPeriods);
-  }, [source, rev]);
-
-  useEffect(() => {
-    if (source !== "loading") loadShifts().then(setShifts);
+    if (source === "loading") return;
+    let alive = true;
+    loadAnniversaries().then((anns) => alive && see(source, () => ({ anns })), offline);
+    loadPeriods().then((periods) => alive && see(source, () => ({ periods })), offline);
+    loadShifts().then((shifts) => alive && see(source, () => ({ shifts })), offline);
+    return () => {
+      alive = false;
+    };
   }, [source, rev]);
 
   // Shared schedule: refresh the month when anyone writes (a moment later, batched).
@@ -912,6 +919,7 @@ export default function MonthView() {
           onClose={() => setClearing(null)}
         />
       )}
+      <PushAsk quiet={sheetOpen || !!cleared || stamping} />
       {cleared && (
         <div className={css.undo} role="status" data-ui>
           <span>{L("지웠어요.", "Cleared.")}</span>

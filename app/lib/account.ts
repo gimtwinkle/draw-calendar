@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api, pathOf } from "./api";
 import { L } from "./lang";
+import { forgetSeen } from "./lastSeen";
 
 /**
  * Who's signed in and which shared schedule is open.
@@ -29,6 +30,8 @@ export interface AccountState {
   providers?: string[];
   /** Kakao JavaScript key, when invitations can go out as a KakaoTalk message */
   kakaoJs?: string;
+  /** the server can send notifications: its public key */
+  pushKey?: string;
   error?: string;
   /** Written on this device while signed out and not in the account: how many days (or other things). */
   left?: number;
@@ -44,6 +47,7 @@ interface MeResponse {
   calendars?: SharedCalendar[];
   providers?: string[];
   kakaoJs?: string;
+  pushKey?: string;
 }
 
 const LOCAL_ME = "draw-calendar:local-me";
@@ -51,6 +55,8 @@ const ME = "draw-calendar:me";
 const NAME = "draw-calendar:name";
 const ACTIVE = "draw-calendar:calendar";
 const ASKED = "draw-calendar:left-asked";
+/** the account as it was last, to start with while the server is asked again (the cookie is what lets anyone in) */
+const LAST = "draw-calendar:last-account";
 
 let state: AccountState = { status: "loading", calendars: [] };
 const SERVER: AccountState = { status: "off", calendars: [] };
@@ -125,6 +131,13 @@ function start() {
   // so asking the server once is enough.
   const url = new URL(window.location.href);
   const failed = url.searchParams.get("error");
+  // from a notification: the schedule it was about
+  const about = url.searchParams.get("cal");
+  if (about) {
+    localStorage.setItem(ACTIVE, about);
+    url.searchParams.delete("cal");
+    window.history.replaceState(window.history.state, "", url);
+  }
   if (failed) {
     ["error", "error_description"].forEach((p) => url.searchParams.delete(p));
     window.history.replaceState(window.history.state, "", url);
@@ -133,6 +146,18 @@ function start() {
       loginFailed: true,
       error: failed === "access_denied" ? L("로그인을 취소했어요.", "Sign-in was cancelled.") : L(`로그인하지 못했어요. 다시 해 보세요. (${failed})`, `Couldn't sign in. Please try again. (${failed})`),
     };
+  }
+  if (!failed) {
+    try {
+      const last = JSON.parse(localStorage.getItem(LAST) ?? "null") as Partial<AccountState> | null;
+      const active = localStorage.getItem(ACTIVE);
+      if (last?.userId && last.calendars?.length && last.userId === localStorage.getItem(ME)) {
+        const calendarId = last.calendars.find((c) => c.id === active)?.id ?? last.calendars[0].id;
+        state = { ...state, ...last, calendars: last.calendars, calendarId, status: "ready" };
+      }
+    } catch {
+      // nothing to start with
+    }
   }
   void refreshAccount();
 }
@@ -163,6 +188,8 @@ async function load() {
     // Back to this device's own identity.
     const local = localStorage.getItem(LOCAL_ME);
     if (local) localStorage.setItem(ME, local);
+    localStorage.removeItem(LAST);
+    forgetSeen();
     set({
       status: "signedOut",
       userId: undefined,
@@ -208,7 +235,8 @@ async function load() {
     if (calendars.length === 0) throw new Error(L("스케줄을 만들지 못했어요", "Couldn't make a schedule"));
     const saved = localStorage.getItem(ACTIVE);
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
-    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, error: undefined });
+    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, error: undefined });
+    localStorage.setItem(LAST, JSON.stringify({ userId: user.id, email, calendars, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey }));
     // A name chosen while all this was loading: save it now.
     if (pendingName) {
       const n = pendingName;
@@ -272,6 +300,8 @@ export async function sendLoginLink(email: string, returnTo = window.location.hr
 }
 
 export async function signOut() {
+  const { turnOffPush } = await import("./push");
+  await turnOffPush().catch(() => {});
   await api("/auth/sign-out", { body: {} });
   localStorage.removeItem(ASKED);
   await refreshAccount();

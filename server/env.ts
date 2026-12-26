@@ -22,6 +22,13 @@ export interface Env {
   /** Sender address for login emails, e.g. "손글씨 스케줄러 <login@example.com>". */
   EMAIL_FROM?: string;
 
+  /** Notifications (Web Push): this server's key pair, base64url (`node scripts/push-keys.mjs`). Without them there are none. */
+  VAPID_PUBLIC_KEY?: string;
+  /** Secret. */
+  VAPID_PRIVATE_KEY?: string;
+  /** Tests only: a host that stands in for the browsers' push services. */
+  PUSH_TEST_HOST?: string;
+
   /** Development only: where `next dev` runs, so this Worker can sit in front of it. */
   NEXT_DEV_URL?: string;
 }

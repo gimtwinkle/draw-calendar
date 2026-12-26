@@ -227,6 +227,10 @@ export function englishChapters({
           below.
         </>,
         <>{press} a name below the calendar to see only that person&apos;s plans. All brings everyone back.</>,
+        <>
+          Switch on <b>New plan notifications</b> in Account &amp; sharing to hear when someone else adds something. On iPhone
+          and iPad, install the app first.
+        </>,
       ],
       link: { to: "account", label: "Open account & sharing" },
     },

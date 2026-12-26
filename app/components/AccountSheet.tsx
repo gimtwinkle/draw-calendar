@@ -15,6 +15,7 @@ import {
 } from "../lib/account";
 import { inviteByKakao, readyKakao, type Invited } from "../lib/kakao";
 import { installOn } from "../lib/install";
+import { turnOffPush, turnOnPush, usePush } from "../lib/push";
 import { authorColor, myName, useMyName } from "../lib/me";
 import NameSetup from "./NameSetup";
 import picker from "./StylePicker.module.css";
@@ -28,6 +29,7 @@ const ALLOWED = (process.env.NEXT_PUBLIC_AUTH_PROVIDERS ?? "kakao,google,email")
 export default function AccountSheet({ onClose, returnTo }: { onClose?: () => void; returnTo?: string }) {
   const acct = useAccount();
   const name = useMyName();
+  const push = usePush();
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -225,6 +227,34 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
                 </span>
               ))}
             </div>
+          </section>
+        )}
+
+        {cal && acct.pushKey && acct.userId && (
+          <section className={css.section}>
+            <div className={css.pushRow}>
+              <h3 id="push-title">{L("새 일정 알림", "New plan notifications")}</h3>
+              {(push === "on" || push === "off") && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={push === "on"}
+                  aria-labelledby="push-title"
+                  className={css.switch}
+                  disabled={busy}
+                  onClick={() => run(() => (push === "on" ? turnOffPush() : turnOnPush(acct.pushKey!, acct.userId!)))}
+                />
+              )}
+            </div>
+            <p className={picker.subtitle}>
+              {push === "install"
+                ? L("아이폰·아이패드에서는 앱으로 설치한 뒤에 켤 수 있어요. 메뉴의 ‘앱으로 설치’를 눌러 보세요.", "On iPhone and iPad this works once whatev is installed. See “Install the app” in the menu.")
+                : push === "blocked"
+                  ? L("이 기기의 설정에서 whatev 알림이 꺼져 있어요. 설정에서 알림을 허용해 주세요.", "Notifications for whatev are off in this device's settings. Allow them there first.")
+                  : push === "unsupported"
+                    ? L("이 브라우저에서는 알림을 받을 수 없어요.", "This browser can't show notifications.")
+                    : L("함께 쓰는 사람이 새 일정을 쓰면 이 기기로 알려줘요.", "This device tells you when someone else adds to the schedule.")}
+            </p>
           </section>
         )}
 
