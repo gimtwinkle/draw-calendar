@@ -118,6 +118,7 @@ app.get("/api/me", async (c) => {
         .filter((m) => m.calendar_id === cal.id)
         .map((m) => ({ userId: m.user_id, color: m.color, name: (m.name as string | null) ?? "?" })),
     })),
+    canMake: cals.results.filter((cal) => cal.owner === user.id).length < limitOf(c.env),
     providers,
     kakaoJs: c.env.KAKAO_JS_KEY || undefined,
     pushKey: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : undefined,
@@ -131,8 +132,17 @@ app.put("/api/profile", signedIn, async (c) => {
   await c.env.DB.prepare("insert into profiles (id, name) values (?, ?) on conflict (id) do update set name = excluded.name")
     .bind(c.get("userId"), n)
     .run();
+  // the others see the new name right away
+  const { results } = await c.env.DB.prepare("select calendar_id from members where user_id = ?").bind(c.get("userId")).all<{ calendar_id: string }>();
+  for (const m of results) tell(c, m.calendar_id, { members: true });
   return c.json({ ok: true });
 });
+
+/** Nobody needs more; keeps a runaway script from filling the database. */
+const MOST = 20;
+const limitOf = (env: Env) => Math.min(MOST, Number(env.FREE_SCHEDULES) || MOST);
+
+const calName = (name: unknown) => String(name ?? "").trim().slice(0, 40);
 
 /**
  * Make a schedule and join it as its first member.
@@ -143,16 +153,29 @@ app.post("/api/calendars", signedIn, async (c) => {
   const { name, ifNone } = await body<{ name?: string; ifNone?: boolean }>(c);
   const me = c.get("userId");
   const id = crypto.randomUUID();
-  const calName = String(name ?? "우리 스케줄").trim().slice(0, 40) || "우리 스케줄";
-  const guard = ifNone ? "where not exists (select 1 from members where user_id = ?2)" : "";
+  const guard = ifNone
+    ? "where not exists (select 1 from members where user_id = ?2)"
+    : `where (select count(*) from calendars where owner = ?2) < ${limitOf(c.env)}`;
   const db = c.env.DB;
   const [made] = await db.batch([
-    db.prepare(`insert into calendars (id, name, owner) select ?1, ?3, ?2 ${guard}`).bind(id, me, calName),
+    db.prepare(`insert into calendars (id, name, owner) select ?1, ?3, ?2 ${guard}`).bind(id, me, calName(name) || "우리 스케줄"),
     db
       .prepare("insert into members (calendar_id, user_id, color) select ?1, ?2, 0 where exists (select 1 from calendars where id = ?1)")
       .bind(id, me),
   ]);
+  if (!ifNone && !made.meta.changes) throw new HttpError(403, "group limit");
   return c.json({ id: made.meta.changes ? id : null });
+});
+
+/** Its name: for whoever made it to change. */
+app.put("/api/calendars/:cal", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  const name = calName((await body<{ name?: string }>(c)).name);
+  if (!name) throw new HttpError(400, "bad name");
+  const res = await c.env.DB.prepare("update calendars set name = ? where id = ? and owner = ?").bind(name, cal, c.get("userId")).run();
+  if (!res.meta.changes) throw new HttpError(403, "only the person who made it can rename it");
+  tell(c, cal, { members: true });
+  return c.json({ ok: true });
 });
 
 // ---------- notifications ----------

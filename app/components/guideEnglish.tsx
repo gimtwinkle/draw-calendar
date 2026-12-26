@@ -226,6 +226,14 @@ export function englishChapters({
           You can&apos;t change someone else&apos;s line, but you can <b>{tap.toLowerCase()}</b> it to cross it out and write
           below.
         </>,
+        <>
+          For other people, like work, press <b>+ New group</b> in Account &amp; sharing. Switch groups with the name below the
+          calendar.
+        </>,
+        <>
+          You choose your name when you invite someone, and can change it any time with <b>Change name</b> in Account &amp;
+          sharing. Lines you wrote before show the new name too.
+        </>,
         <>{press} a name below the calendar to see only that person&apos;s plans. All brings everyone back.</>,
         <>
           Switch on <b>New plan notifications</b> in Account &amp; sharing to hear when someone else adds something. On iPhone

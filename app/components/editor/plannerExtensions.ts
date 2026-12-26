@@ -317,8 +317,9 @@ export function plannerExtensions(ctx: PlannerContext) {
                   const id = p.attrs.authorId as string;
                   const name =
                     (id === me ? ctx.myName() : null) ||
-                    (p.attrs.authorName as string | null) ||
+                    // the name they have now; the one kept with the line is for people who left
                     ctx.memberName(id) ||
+                    (p.attrs.authorName as string | null) ||
                     (id === me ? L("나", "Me") : "?");
                   const color = authorColor(id);
                   decos.push(
