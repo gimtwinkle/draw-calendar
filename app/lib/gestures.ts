@@ -80,6 +80,8 @@ export function useNavGestures(opts: Options) {
     };
 
     const onMove = (ev: TouchEvent) => {
+      // something on the page is following this finger (the pages turning, a bar being dragged)
+      if (ev.touches.length === 1 && ev.defaultPrevented) s = { kind: "done" };
       if (ev.touches.length >= 2) {
         // Our pinch, not the browser's page zoom.
         if (ev.cancelable) ev.preventDefault();
