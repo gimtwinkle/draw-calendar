@@ -11,11 +11,11 @@ import {
   type InstallOn,
 } from "../lib/install";
 import { L } from "../lib/lang";
-import { AddButton, AddRow, BottomShare, MoreButton, SHARE, ShareRow, TopShare } from "./InstallShots";
+import { AddButton, AddRow, BottomShare, LeftShare, LINES, PageMenuButton, SHARE, ShareRow, TopShare, ViewMore } from "./InstallShots";
 import picker from "./StylePicker.module.css";
 import css from "./InstallSheet.module.css";
 
-const ShareIcon = () => (
+const Icon = ({ d }: { d: string }) => (
   <svg
     className={css.icon}
     viewBox="0 0 24 24"
@@ -26,13 +26,16 @@ const ShareIcon = () => (
     strokeLinejoin="round"
     aria-hidden
   >
-    <path d={SHARE} />
+    <path d={d} />
   </svg>
 );
+const ShareIcon = () => <Icon d={SHARE} />;
+const LinesIcon = () => <Icon d={LINES} />;
 
 type Step = { shot?: ReactNode; text: ReactNode };
 
-const add = (): Step[] => [
+/** `opened`: the whole list is already showing (더 보기 was a step of its own) */
+const add = (opened = false): Step[] => [
   {
     shot: <AddRow />,
     text: (
@@ -45,7 +48,7 @@ const add = (): Step[] => [
             Swipe the list up and tap <b>Add to Home Screen</b>.
           </>,
         )}
-        <small>{L("안 보이면 ‘더 보기’를 먼저 눌러요.", "Not there? Tap “View More” first.")}</small>
+        {!opened && <small>{L("안 보이면 ‘더 보기’를 먼저 눌러요.", "Not there? Tap “View More” first.")}</small>}
       </>
     ),
   },
@@ -81,23 +84,23 @@ const share = (where: string) => (
 );
 
 /** iPhone and iPad: by hand, with pictures of each step. `at`: where the first button is, for the arrow. */
-const apples = (): Record<AppleBrowser, { at?: "bottomRight" | "bottom" | "topRight"; steps: Step[] }> => ({
+const apples = (): Record<AppleBrowser, { at?: "bottomLeft" | "bottom" | "topLeft" | "topRight"; steps: Step[] }> => ({
   safari26: {
-    at: "bottomRight",
+    at: "bottomLeft",
     steps: [
       {
-        shot: <MoreButton />,
+        shot: <PageMenuButton />,
         text: (
           <>
             {L(
               <>
-                오른쪽 아래 <b>⋯</b> 버튼을 눌러요.
+                화면 아래 주소 왼쪽의 <b>세 줄</b> <LinesIcon /> 버튼을 눌러요.
               </>,
               <>
-                Tap the <b>⋯</b> button at the bottom right.
+                Tap the <b>lines</b> <LinesIcon /> button, left of the address at the bottom.
               </>,
             )}
-            <small>{L("공유 버튼이 바로 보이면 그걸 눌러요.", "If you already see the Share button, tap that.")}</small>
+            <small>{L("안 보이면 오른쪽 ⋯ 버튼을 눌러요.", "Not there? Tap the ⋯ button on the right.")}</small>
           </>
         ),
       },
@@ -116,12 +119,31 @@ const apples = (): Record<AppleBrowser, { at?: "bottomRight" | "bottom" | "topRi
           </>
         ),
       },
-      ...add(),
+      {
+        shot: <ViewMore />,
+        text: (
+          <>
+            {L(
+              <>
+                <b>더 보기</b>를 눌러요.
+              </>,
+              <>
+                Tap <b>View More</b>.
+              </>,
+            )}
+          </>
+        ),
+      },
+      ...add(true),
     ],
   },
   safari: {
     at: "bottom",
     steps: [{ shot: <BottomShare />, text: share(L("화면 아래 가운데", "in the middle at the bottom")) }, ...add()],
+  },
+  chrome: {
+    at: "topLeft",
+    steps: [{ shot: <LeftShare />, text: share(L("주소 왼쪽의", "left of the address")) }, ...add()],
   },
   top: { at: "topRight", steps: [{ shot: <TopShare />, text: share(L("오른쪽 위", "at the top right")) }, ...add()] },
   other: { steps: [{ text: share(L("브라우저의", "of your browser")) }, ...add()] },
@@ -215,8 +237,9 @@ const byMenu = (): Record<Exclude<InstallOn, "iphone" | "ipad">, ReactNode[]> =>
 
 /** says it's the browser's button that is meant, not this label */
 const arrows = () => ({
-  bottomRight: L("이 아래 ⋯ 버튼", "The ⋯ button below"),
+  bottomLeft: L("이 아래 세 줄 버튼", "The lines button below"),
   bottom: L("이 아래 공유 버튼", "The Share button below"),
+  topLeft: L("이 위 공유 버튼", "The Share button above"),
   topRight: L("이 위 공유 버튼", "The Share button above"),
 });
 

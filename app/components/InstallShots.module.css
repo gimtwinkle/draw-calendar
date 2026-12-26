@@ -59,9 +59,3 @@
 .on {
   fill: #34c759;
 }
-
-.hitDots {
-  stroke: var(--accent-text);
-  stroke-width: 3.4;
-  stroke-linecap: round;
-}
