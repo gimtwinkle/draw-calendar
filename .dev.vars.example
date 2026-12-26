@@ -17,3 +17,7 @@ GOOGLE_CLIENT_SECRET=
 # Email login links via resend.com. Empty: the link is printed in the `npm run dev` terminal instead.
 RESEND_API_KEY=
 EMAIL_FROM=
+
+# Notifications (Web Push): this server's own key pair, from `node scripts/push-keys.mjs`. Empty: no notifications.
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=

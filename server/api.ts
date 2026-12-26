@@ -1,6 +1,8 @@
 import { Hono, type Context } from "hono";
 import { auth, canEmail } from "./auth";
 import type { Env } from "./env";
+import type { NewItem } from "./news";
+import { canPush, fromB64, isPushService } from "./push";
 
 /**
  * Everything under /api: sign-in (Better Auth) and the shared schedules in D1.
@@ -118,6 +120,7 @@ app.get("/api/me", async (c) => {
     })),
     providers,
     kakaoJs: c.env.KAKAO_JS_KEY || undefined,
+    pushKey: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : undefined,
   });
 });
 
@@ -150,6 +153,37 @@ app.post("/api/calendars", signedIn, async (c) => {
       .bind(id, me),
   ]);
   return c.json({ id: made.meta.changes ? id : null });
+});
+
+// ---------- notifications ----------
+
+/** This device wants to hear of new things in this person's shared schedules. */
+app.post("/api/push", signedIn, async (c) => {
+  const { endpoint, keys, lang } = await body<{ endpoint?: string; keys?: { p256dh?: string; auth?: string }; lang?: string }>(c);
+  const { p256dh = "", auth: secret = "" } = keys ?? {};
+  const size = (s: unknown) => {
+    try {
+      return fromB64(String(s)).length;
+    } catch {
+      return 0;
+    }
+  };
+  if (typeof endpoint !== "string" || endpoint.length > 2000 || !isPushService(endpoint, c.env) || size(p256dh) !== 65 || size(secret) !== 16) {
+    throw new HttpError(400, "bad subscription");
+  }
+  await c.env.DB.prepare(
+    `insert into push_subs (endpoint, user_id, p256dh, auth, lang) values (?, ?, ?, ?, ?)
+     on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, lang = excluded.lang`,
+  )
+    .bind(endpoint, c.get("userId"), p256dh, secret, lang === "en" ? "en" : "ko")
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete("/api/push", signedIn, async (c) => {
+  const { endpoint } = await body<{ endpoint?: string }>(c);
+  await c.env.DB.prepare("delete from push_subs where endpoint = ? and user_id = ?").bind(String(endpoint), c.get("userId")).run();
+  return c.json({ ok: true });
 });
 
 // ---------- invites ----------
@@ -282,6 +316,8 @@ app.post("/api/calendars/:cal/days/:day", signedIn, async (c) => {
     }
   }
 
+  const inked = await known(db, "strokes", strokes.map((s) => String(s?.id)));
+
   const t = now();
   const writes: D1PreparedStatement[] = [];
   for (const l of lines) {
@@ -359,6 +395,9 @@ app.post("/api/calendars/:cal/days/:day", signedIn, async (c) => {
   if (changedLines.length || changedStrokes.length) {
     tell(c, cal, { lines: changedLines.map(lineOut), strokes: changedStrokes.map(strokeOut) });
   }
+  const fresh: NewItem[] = lines.filter((l) => !before.has(l.id)).map((l) => ({ kind: "line", id: l.id }));
+  if (strokes.some((s) => !inked.has(s.id))) fresh.push({ kind: "ink", id: day });
+  news(c, cal, fresh);
   return c.json({ ok: true });
 });
 
@@ -380,6 +419,7 @@ app.post("/api/calendars/:cal/anniversaries", signedIn, async (c) => {
   const db = c.env.DB;
   const { added = [], removed = [] } = await body<{ added?: { id: string }[]; removed?: string[] }>(c);
   const writes: D1PreparedStatement[] = [];
+  const there = await known(db, "anniversaries", added.map((a) => String(a?.id)));
   for (const a of added) {
     if (typeof a?.id !== "string" || !a.id) throw new HttpError(400, "bad anniversary");
     writes.push(
@@ -399,6 +439,7 @@ app.post("/api/calendars/:cal/anniversaries", signedIn, async (c) => {
   if (writes.length) {
     await db.batch(writes);
     tell(c, cal, { anniversary: true });
+    news(c, cal, added.filter((a) => !there.has(a.id)).map((a) => ({ kind: "anniversary", id: a.id })));
   }
   return c.json({ ok: true });
 });
@@ -422,6 +463,7 @@ app.post("/api/calendars/:cal/periods", signedIn, async (c) => {
   const db = c.env.DB;
   const { saved = [], removed = [] } = await body<{ saved?: { id: string }[]; removed?: string[] }>(c);
   const writes: D1PreparedStatement[] = [];
+  const there = await known(db, "periods", saved.map((p) => String(p?.id)));
   for (const p of saved) {
     if (typeof p?.id !== "string" || !p.id) throw new HttpError(400, "bad period");
     writes.push(
@@ -441,6 +483,7 @@ app.post("/api/calendars/:cal/periods", signedIn, async (c) => {
   if (writes.length) {
     await db.batch(writes);
     tell(c, cal, { period: true });
+    news(c, cal, saved.filter((p) => !there.has(p.id)).map((p) => ({ kind: "period", id: p.id })));
   }
   return c.json({ ok: true });
 });
@@ -594,6 +637,21 @@ const room = (env: Env, cal: string) => env.ROOMS.get(env.ROOMS.idFromName(cal))
 
 function tell(c: C, cal: string, message: object) {
   c.executionCtx.waitUntil(room(c.env, cal).broadcast(JSON.stringify(message)));
+}
+
+/** Which of these are already there (taken off ones too: putting one back is no news). */
+async function known(db: D1Database, table: "strokes" | "periods" | "anniversaries", ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const part of chunks(ids)) {
+    const { results } = await db.prepare(`select id from ${table} where id in (${marks(part.length)})`).bind(...part).all<{ id: string }>();
+    results.forEach((r) => out.add(r.id));
+  }
+  return out;
+}
+
+/** The others get a notification of what's new, once the writer is done (server/room.ts). */
+function news(c: C, cal: string, items: NewItem[]) {
+  if (canPush(c.env)) c.executionCtx.waitUntil(room(c.env, cal).wrote(cal, c.get("userId"), items));
 }
 
 app.all("/api/*", (c) => c.json({ error: "not found" }, 404));

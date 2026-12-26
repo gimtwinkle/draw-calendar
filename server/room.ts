@@ -1,5 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { sendNews, type NewItem } from "./news";
+
+/** Lines are saved while they are typed: the others hear of them this long after the writer's last change… */
+const QUIET_MS = 20_000;
+/** …or this long after the first, if the writing goes on. */
+const LONGEST_MS = 5 * 60_000;
+
+/** What one person added and nobody was told yet. */
+interface Pending {
+  cal: string;
+  first: number;
+  last: number;
+  items: NewItem[];
+}
+const dueAt = (p: Pending) => Math.min(p.last + QUIET_MS, p.first + LONGEST_MS);
 
 /**
  * One room per shared schedule: every open page of that schedule keeps a WebSocket
@@ -31,6 +46,39 @@ export class CalendarRoom extends DurableObject<Env> {
         // closing socket: nothing to do
       }
     }
+  }
+
+  /** This person saved something, maybe with new things in it. */
+  async wrote(cal: string, author: string, items: NewItem[]): Promise<void> {
+    const key = `news:${author}`;
+    const old = await this.ctx.storage.get<Pending>(key);
+    if (!old && !items.length) return;
+    const now = Date.now();
+    const all = new Map([...(old?.items ?? []), ...items].map((i) => [`${i.kind} ${i.id}`, i]));
+    const next: Pending = { cal, first: old?.first ?? now, last: now, items: [...all.values()].slice(-500) };
+    await this.ctx.storage.put(key, next);
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > dueAt(next)) await this.ctx.storage.setAlarm(dueAt(next));
+  }
+
+  /** Someone may be done writing: tell the others, or look again later. */
+  async alarm(): Promise<void> {
+    const pending = await this.ctx.storage.list<Pending>({ prefix: "news:" });
+    let again = Infinity;
+    for (const [key, p] of pending) {
+      if (dueAt(p) > Date.now()) {
+        again = Math.min(again, dueAt(p));
+        continue;
+      }
+      // taken off first: better to miss one than to send it over and over
+      await this.ctx.storage.delete(key);
+      try {
+        await sendNews(this.env, p.cal, key.slice(5), p.items);
+      } catch (e) {
+        console.error("news", e);
+      }
+    }
+    if (again < Infinity) await this.ctx.storage.setAlarm(again);
   }
 
   async webSocketMessage(): Promise<void> {

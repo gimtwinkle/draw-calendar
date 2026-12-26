@@ -18,6 +18,7 @@ import {
   saveRemotePhoto,
   syncRemoteDay,
 } from "./remote";
+import { sawDay } from "./lastSeen";
 import { emptyDay, type DayDoc } from "./types";
 
 /**
@@ -34,13 +35,19 @@ export function dataSource(): string {
   return activeCalendar()?.id ?? "local";
 }
 
+/** Days still on their way to the server: loading waits for them, or the old words would come back for a moment. */
+const saving = new Set<Promise<unknown>>();
+const saved = () => Promise.allSettled([...saving]);
+
 export async function loadDay(date: string): Promise<DayDoc> {
+  await saved();
   const cal = activeCalendar();
   if (cal) return (await loadRemoteDays(cal.id, [date]))[date] ?? emptyDay();
   return (await get<DayDoc>(date, db())) ?? emptyDay();
 }
 
 export async function loadDays(dates: string[]): Promise<Record<string, DayDoc>> {
+  await saved();
   const cal = activeCalendar();
   if (cal) return loadRemoteDays(cal.id, dates);
   const docs = await getMany<DayDoc | undefined>(dates, db());
@@ -55,9 +62,16 @@ export async function saveDay(date: string, raw: DayDoc): Promise<void> {
   // Blank lines only exist while editing.
   const doc = { ...raw, entries: raw.entries.filter((e) => e.text.trim()) };
   const cal = activeCalendar();
-  if (cal) return syncRemoteDay(cal.id, date, doc, myId());
-  if (doc.entries.length === 0 && doc.strokes.length === 0) await del(date, db());
-  else await set(date, doc, db());
+  const me = cal ? myId() : undefined;
+  sawDay(cal?.id ?? "local", date, me ? { ...doc, entries: doc.entries.map((e) => ({ ...e, authorId: e.authorId ?? me })) } : doc);
+  const empty = doc.entries.length === 0 && doc.strokes.length === 0;
+  const job = cal ? syncRemoteDay(cal.id, date, doc, myId()) : empty ? del(date, db()) : set(date, doc, db());
+  saving.add(job);
+  try {
+    await job;
+  } finally {
+    saving.delete(job);
+  }
 }
 
 // Anniversaries live in one record of their own (they repeat across years).
