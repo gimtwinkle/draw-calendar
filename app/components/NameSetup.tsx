@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useIsShared } from "../lib/account";
 import { authorColor, myId, setMyName, useMyName } from "../lib/me";
+import { L } from "../lib/lang";
 import css from "./NameSetup.module.css";
 
 /**
@@ -28,27 +29,27 @@ export default function NameSetup({ force = false, onDone }: { force?: boolean; 
   return (
     <div className={css.backdrop} data-nogesture>
       <form className={css.card} onSubmit={submit} data-ui>
-        <strong className={css.title}>표시될 이름 정하기</strong>
+        <strong className={css.title}>{L("표시될 이름 정하기", "Choose your name")}</strong>
         <p className={css.body}>
-          함께 쓰는 스케줄에서 내가 쓴 줄 앞에 이 이름이 붙어요. 사람마다 이름표 색이 달라서 누가 썼는지 바로 보여요.
+          {L("함께 쓰는 스케줄에서 내가 쓴 줄 앞에 이 이름이 붙어요. 사람마다 이름표 색이 달라서 누가 썼는지 바로 보여요.", "It goes in front of the lines you write on a shared schedule. Everyone has their own color, so it's clear who wrote what.")}
         </p>
         <input
           className={css.input}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="예: 엄마, 지수"
+          placeholder={L("예: 엄마, 지수", "e.g. Mom, Alex")}
           maxLength={10}
           autoFocus
-          aria-label="표시될 이름"
+          aria-label={L("표시될 이름", "Your name")}
         />
         <div className={css.preview}>
           <span className={css.chip} style={{ background: color }}>
-            {v || "이름"}
+            {v || L("이름", "Name")}
           </span>
-          3시 병원
+          {L("3시 병원", "3pm Dentist")}
         </div>
         <button type="submit" className={css.ok} disabled={!v}>
-          이 이름으로 시작
+          {L("이 이름으로 시작", "Start with this name")}
         </button>
       </form>
     </div>

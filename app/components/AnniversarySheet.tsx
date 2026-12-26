@@ -13,6 +13,8 @@ import {
 } from "../lib/anniversary";
 import { newId } from "../lib/types";
 import picker from "./StylePicker.module.css";
+import { monthDay } from "../lib/dates";
+import { L } from "../lib/lang";
 import css from "./AnniversarySheet.module.css";
 
 interface Props {
@@ -63,15 +65,15 @@ export default function AnniversarySheet({ date, list, me, onChange, onClose }: 
 
   return (
     <div className={picker.backdrop} onClick={onClose} data-nogesture>
-      <div className={picker.sheet} role="dialog" aria-modal="true" aria-label="기념일 스티커" onClick={(e) => e.stopPropagation()}>
+      <div className={picker.sheet} role="dialog" aria-modal="true" aria-label={L("기념일 스티커", "Special day stickers")} onClick={(e) => e.stopPropagation()}>
         <div className={picker.grip} />
         <div className={picker.head}>
-          <strong>기념일 스티커</strong>
+          <strong>{L("기념일 스티커", "Special day stickers")}</strong>
           <span className={picker.count}>
-            {y}년 {used}/{ANN_PER_YEAR}개
+            {L(`${y}년 ${used}/${ANN_PER_YEAR}개`, `${y}: ${used} of ${ANN_PER_YEAR}`)}
           </span>
         </div>
-        <p className={picker.subtitle}>1년에 {ANN_PER_YEAR}번만 붙일 수 있어요. 생일과 결혼기념일은 한 번만 넣으면 매년 나와요.</p>
+        <p className={picker.subtitle}>{L(`1년에 ${ANN_PER_YEAR}번만 붙일 수 있어요. 생일과 결혼기념일은 한 번만 넣으면 매년 나와요.`, `Up to ${ANN_PER_YEAR} a year. Add a birthday or a wedding day once and it comes back every year.`)}</p>
 
         {today.length > 0 && (
           <ul className={css.existing}>
@@ -80,11 +82,11 @@ export default function AnniversarySheet({ date, list, me, onChange, onClose }: 
                 <span>
                   {annEmoji(a.kind)} {a.title}
                   <small>
-                    {a.calendar === "lunar" ? ` 음력 ${a.month}.${a.day}` : ` 양력 ${a.month}.${a.day}`}
-                    {a.repeat ? " · 매년" : ""}
+                    {a.calendar === "lunar" ? L(` 음력 ${a.month}.${a.day}`, ` Lunar ${a.month}/${a.day}`) : L(` 양력 ${a.month}.${a.day}`, ` ${a.month}/${a.day}`)}
+                    {a.repeat ? L(" · 매년", " · every year") : ""}
                   </small>
                 </span>
-                <button type="button" onClick={() => onChange(list.filter((x) => x.id !== a.id))} aria-label="지우기">
+                <button type="button" onClick={() => onChange(list.filter((x) => x.id !== a.id))} aria-label={L("지우기", "Remove")}>
                   ✕
                 </button>
               </li>
@@ -110,12 +112,12 @@ export default function AnniversarySheet({ date, list, me, onChange, onClose }: 
           className={css.title}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={kind === "birthday" ? "예: 엄마 생일" : kind === "wedding" ? "예: 우리 결혼기념일" : "예: 첫 만남"}
+          placeholder={kind === "birthday" ? L("예: 엄마 생일", "e.g. Mom's birthday") : kind === "wedding" ? L("예: 우리 결혼기념일", "e.g. Our wedding day") : L("예: 첫 만남", "e.g. The day we met")}
           maxLength={20}
-          aria-label="기념일 이름"
+          aria-label={L("기념일 이름", "Name of the day")}
         />
 
-        <div className={css.basis} role="radiogroup" aria-label="날짜 기준">
+        <div className={css.basis} role="radiogroup" aria-label={L("날짜 기준", "Which calendar")}>
           <button
             type="button"
             role="radio"
@@ -123,7 +125,7 @@ export default function AnniversarySheet({ date, list, me, onChange, onClose }: 
             className={calendar === "solar" ? css.basisOn : ""}
             onClick={() => setCalendar("solar")}
           >
-            양력 <b>{m}월 {d}일</b>
+            {L("양력", "Solar")} <b>{monthDay(m - 1, d)}</b>
           </button>
           <button
             type="button"
@@ -133,20 +135,20 @@ export default function AnniversarySheet({ date, list, me, onChange, onClose }: 
             onClick={() => setCalendar("lunar")}
             disabled={!lunar}
           >
-            음력 <b>{lunar ? `${lunar.month}월 ${lunar.day}일` : "-"}</b>
+            {L("음력", "Lunar")} <b>{lunar ? L(`${lunar.month}월 ${lunar.day}일`, `${lunar.month}/${lunar.day}`) : "-"}</b>
           </button>
         </div>
         <p className={css.basisNote}>
           {repeat
             ? calendar === "lunar"
-              ? `매년 음력 ${lunar?.month}월 ${lunar?.day}일에 붙어요 (양력 날짜는 해마다 달라요).`
-              : `매년 ${m}월 ${d}일에 붙어요.`
-            : "올해 이 날에만 붙어요."}
+              ? L(`매년 음력 ${lunar?.month}월 ${lunar?.day}일에 붙어요 (양력 날짜는 해마다 달라요).`, `Every year on lunar ${lunar?.month}/${lunar?.day} (the solar date changes each year).`)
+              : L(`매년 ${m}월 ${d}일에 붙어요.`, `Every year on ${monthDay(m - 1, d)}.`)
+            : L("올해 이 날에만 붙어요.", "Shows on this day this year only.")}
         </p>
 
         {kind === "special" && (
           <label className={`${picker.row} ${css.repeatRow}`}>
-            <span>매년 반복</span>
+            <span>{L("매년 반복", "Every year")}</span>
             <input type="checkbox" checked={repeatSpecial} onChange={() => setRepeatSpecial((v) => !v)} />
             <span className={picker.check} aria-hidden>
               ✓
@@ -155,10 +157,10 @@ export default function AnniversarySheet({ date, list, me, onChange, onClose }: 
         )}
 
         <button type="button" className={picker.done} onClick={add} disabled={full}>
-          {full ? `올해 ${ANN_PER_YEAR}개를 다 붙였어요` : `${label.emoji} 붙이기`}
+          {full ? L(`올해 ${ANN_PER_YEAR}개를 다 붙였어요`, `All ${ANN_PER_YEAR} for this year are used`) : `${label.emoji} ${L("붙이기", "Add")}`}
         </button>
         <button type="button" className={css.close} onClick={onClose}>
-          닫기
+          {L("닫기", "Close")}
         </button>
       </div>
     </div>

@@ -2,13 +2,15 @@
 
 import { useEffect, type ReactNode } from "react";
 import { useIsPad, useIsPhone, useIsTouch } from "../lib/device";
+import { L } from "../lib/lang";
+import { englishChapters } from "./guideEnglish";
 import picker from "./StylePicker.module.css";
 import css from "./GuideSheet.module.css";
 
 /** Sheets a chapter can open. */
 export type GuideLink = "theme" | "account" | "install";
 
-interface Chapter {
+export interface Chapter {
   icon: string;
   title: string;
   about: string;
@@ -58,7 +60,7 @@ export default function GuideSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const chapters: (Chapter | false)[] = [
+  const korean: (Chapter | false)[] = [
     {
       icon: "✏️",
       title: "일정 쓰기",
@@ -247,7 +249,7 @@ export default function GuideSheet({
     },
     {
       icon: "🌈",
-      title: "글씨 크기와 테마",
+      title: "글씨 크기, 테마, 언어",
       about: "보기 편하게 바꾸기",
       lines: [
         <>
@@ -258,7 +260,7 @@ export default function GuideSheet({
           ) : (
             "위의 팔레트 아이콘"
           )}
-          에서 달력 글씨 크기와 색을 바꿀 수 있어요.
+          에서 달력 글씨 크기와 색, 언어(한국어·영어)를 바꿀 수 있어요.
         </>,
       ],
       link: { to: "theme", label: "테마 열기" },
@@ -307,21 +309,23 @@ export default function GuideSheet({
     },
   ];
 
+  const chapters = L(korean, englishChapters({ touch, phone, pad, canShare, canInstall }));
+
   return (
     <div className={`${picker.backdrop} ${picker.fullBackdrop}`} onClick={onClose} data-nogesture>
       <div
         className={`${picker.sheet} ${picker.full}`}
         role="dialog"
         aria-modal="true"
-        aria-label="사용법"
+        aria-label={L("사용법", "How to use")}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={picker.grip} />
         <div className={css.cover}>
           <BookIcon />
           <div>
-            <strong>whatev 사용법</strong>
-            <p>궁금한 걸 눌러 펼쳐 보세요.</p>
+            <strong>{L("whatev 사용법", "How to use whatev")}</strong>
+            <p>{L("궁금한 걸 눌러 펼쳐 보세요.", "Pick anything to open it.")}</p>
           </div>
         </div>
         <div className={`${picker.body} ${css.chapters}`}>
@@ -358,7 +362,7 @@ export default function GuideSheet({
         </div>
         <div className={picker.footer}>
           <button type="button" className={picker.done} onClick={onClose}>
-            닫기
+            {L("닫기", "Close")}
           </button>
         </div>
       </div>

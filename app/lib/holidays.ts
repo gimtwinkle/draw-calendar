@@ -1,5 +1,6 @@
 import KoreanLunarCalendar from "korean-lunar-calendar";
 import { addDays, fromKey, toKey } from "./dates";
+import { L } from "./lang";
 
 /**
  * Korean public holidays (관공서의 공휴일에 관한 규정), including 대체공휴일.
@@ -85,6 +86,30 @@ export function holidaysOf(year: number): Map<string, string> {
   return map;
 }
 
+/** The same days for people reading English. */
+const ENGLISH: Record<string, string> = {
+  신정: "New Year's Day",
+  삼일절: "Independence Movement Day",
+  어린이날: "Children's Day",
+  현충일: "Memorial Day",
+  광복절: "Liberation Day",
+  개천절: "Foundation Day",
+  한글날: "Hangul Day",
+  성탄절: "Christmas",
+  설날: "Seollal",
+  "설날 연휴": "Seollal holiday",
+  추석: "Chuseok",
+  "추석 연휴": "Chuseok holiday",
+  부처님오신날: "Buddha's Birthday",
+  대체공휴일: "Substitute holiday",
+  임시공휴일: "Special holiday",
+  "국회의원 선거": "General election",
+  "대통령 선거": "Presidential election",
+  지방선거: "Local elections",
+};
+
 export function holidayName(key: string): string | null {
-  return holidaysOf(Number(key.slice(0, 4))).get(key) ?? null;
+  const name = holidaysOf(Number(key.slice(0, 4))).get(key);
+  if (!name) return null;
+  return L(name, name.split("·").map((n) => ENGLISH[n] ?? n).join(" · "));
 }

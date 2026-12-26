@@ -1,3 +1,4 @@
+import { L } from "../lib/lang";
 import css from "./InstallShots.module.css";
 
 /** Small drawings of what the iPhone and iPad show on the way to the home screen. What to press is colored. */
@@ -32,7 +33,7 @@ export const ShareRow = () => (
     <rect className={css.bar} x="22" y="6" width="84" height="60" rx="12" />
     <rect className={css.hit} x="27" y="11" width="74" height="20" rx="8" />
     <Share x={39} y={21} size={13} />
-    <text className={css.hitText} x="50" y="24.5">공유</text>
+    <text className={css.hitText} x="50" y="24.5">{L("공유", "Share")}</text>
     <path className={css.line} d="M34 43h50M34 55h38" />
   </Frame>
 );
@@ -66,7 +67,7 @@ export const AddRow = () => (
     <rect className={css.bar} x="8" y="6" width="104" height="70" rx="12" />
     <path className={css.line} d="M20 18h44" />
     <rect className={css.hit} x="13" y="28" width="94" height="22" rx="8" />
-    <text className={css.hitText} x="21" y="42.5">홈 화면에 추가</text>
+    <text className={css.hitText} x="21" y="42.5" textLength={L(undefined, 64)} lengthAdjust="spacingAndGlyphs">{L("홈 화면에 추가", "Add to Home Screen")}</text>
     <path className={css.hitLine} d="M90 34h10v10H90zM95 36.5v5M92.5 39h5" />
     <path className={css.line} d="M20 61h52" />
   </Frame>
@@ -77,7 +78,7 @@ export const AddButton = () => (
   <Frame>
     <rect className={css.bar} x="8" y="6" width="104" height="70" rx="12" />
     <rect className={css.hit} x="76" y="11" width="31" height="17" rx="8.5" />
-    <text className={css.hitText} x="91.5" y="23" textAnchor="middle">추가</text>
+    <text className={css.hitText} x="91.5" y="23" textAnchor="middle">{L("추가", "Add")}</text>
     <image href="/icon-192.png" x="16" y="34" width="20" height="20" />
     <text className={css.text} x="43" y="47.5">whatev</text>
     <path className={css.line} d="M18 65h36" />

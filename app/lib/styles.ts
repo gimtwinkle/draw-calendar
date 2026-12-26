@@ -1,12 +1,49 @@
 import type { ColorKey, StyleKey } from "./types";
+import { L } from "./lang";
 
 export const COLORS: { key: ColorKey; label: string; hex: string }[] = [
-  { key: "red", label: "빨강", hex: "#e0262b" },
-  { key: "blue", label: "파랑", hex: "#2a6fdb" },
-  { key: "green", label: "초록", hex: "#1f9d55" },
-  { key: "orange", label: "주황", hex: "#f08c00" },
-  { key: "purple", label: "보라", hex: "#8a4fd8" },
-  { key: "pink", label: "분홍", hex: "#e64980" },
+  {
+    key: "red",
+    get label() {
+      return L("빨강", "Red");
+    },
+    hex: "#e0262b",
+  },
+  {
+    key: "blue",
+    get label() {
+      return L("파랑", "Blue");
+    },
+    hex: "#2a6fdb",
+  },
+  {
+    key: "green",
+    get label() {
+      return L("초록", "Green");
+    },
+    hex: "#1f9d55",
+  },
+  {
+    key: "orange",
+    get label() {
+      return L("주황", "Orange");
+    },
+    hex: "#f08c00",
+  },
+  {
+    key: "purple",
+    get label() {
+      return L("보라", "Purple");
+    },
+    hex: "#8a4fd8",
+  },
+  {
+    key: "pink",
+    get label() {
+      return L("분홍", "Pink");
+    },
+    hex: "#e64980",
+  },
 ];
 
 export const colorHex = (k: ColorKey) => COLORS.find((c) => c.key === k)?.hex ?? "#1b1b1f";
@@ -16,15 +53,45 @@ export type Group = "font" | "deco";
 export type Option = { key: "thin" | "bold" | "color" | "highlight" | "pencil" | "sticker"; label: string };
 
 export const FONT_OPTIONS: Option[] = [
-  { key: "thin", label: "얇은 글씨" },
-  { key: "bold", label: "두꺼운 글씨" },
+  {
+    key: "thin",
+    get label() {
+      return L("얇은 글씨", "Thin");
+    },
+  },
+  {
+    key: "bold",
+    get label() {
+      return L("두꺼운 글씨", "Bold");
+    },
+  },
 ];
 
 export const DECO_OPTIONS: Option[] = [
-  { key: "color", label: "색깔" },
-  { key: "highlight", label: "형광펜" },
-  { key: "pencil", label: "색연필" },
-  { key: "sticker", label: "스티커" },
+  {
+    key: "color",
+    get label() {
+      return L("색깔", "Color");
+    },
+  },
+  {
+    key: "highlight",
+    get label() {
+      return L("형광펜", "Highlighter");
+    },
+  },
+  {
+    key: "pencil",
+    get label() {
+      return L("색연필", "Color pencil");
+    },
+  },
+  {
+    key: "sticker",
+    get label() {
+      return L("스티커", "Sticker");
+    },
+  },
 ];
 
 export const MAX_STYLES = 2;
@@ -90,14 +157,14 @@ export function groupOf(k: StyleKey): Group | null {
 }
 
 function keyLabel(k: StyleKey): string {
-  if (isColor(k)) return COLORS.find((c) => `color-${c.key}` === k)?.label + " 글씨";
+  if (isColor(k)) return COLORS.find((c) => `color-${c.key}` === k)?.label + L(" 글씨", "");
   return [...FONT_OPTIONS, ...DECO_OPTIONS].find((o) => o.key === k)?.label ?? "";
 }
 
 /** "두꺼운 글씨 + 빨강 글씨"; nothing chosen means plain text. */
 export function styleLabel(styles: StyleKey[]): string {
   const names = normalizeStyles(styles).map(keyLabel).filter(Boolean);
-  return names.length ? names.join(" + ") : "기본 글씨";
+  return names.length ? names.join(" + ") : L("기본 글씨", "Plain");
 }
 
 // ---------- handwriting pens ----------
@@ -112,13 +179,48 @@ export interface PenStyle {
 
 /** The pen is one choice at a time. [] is the plain black pen. */
 export const PEN_OPTIONS: { key: StyleKey | "normal"; label: string }[] = [
-  { key: "normal", label: "검정 펜" },
-  { key: "thin", label: "얇은 펜" },
-  { key: "bold", label: "두꺼운 펜" },
-  { key: "color-red", label: "색깔 펜" },
-  { key: "highlight", label: "형광펜" },
-  { key: "pencil", label: "색연필" },
-  { key: "sticker", label: "스티커 도장 (톡 찍기)" },
+  {
+    key: "normal",
+    get label() {
+      return L("검정 펜", "Black pen");
+    },
+  },
+  {
+    key: "thin",
+    get label() {
+      return L("얇은 펜", "Thin pen");
+    },
+  },
+  {
+    key: "bold",
+    get label() {
+      return L("두꺼운 펜", "Thick pen");
+    },
+  },
+  {
+    key: "color-red",
+    get label() {
+      return L("색깔 펜", "Color pen");
+    },
+  },
+  {
+    key: "highlight",
+    get label() {
+      return L("형광펜", "Highlighter");
+    },
+  },
+  {
+    key: "pencil",
+    get label() {
+      return L("색연필", "Color pencil");
+    },
+  },
+  {
+    key: "sticker",
+    get label() {
+      return L("스티커 도장 (톡 찍기)", "Sticker stamp (tap to place)");
+    },
+  },
 ];
 
 export function penFor(styles: StyleKey[]): PenStyle {

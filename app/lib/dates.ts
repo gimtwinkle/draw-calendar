@@ -1,3 +1,5 @@
+import { L } from "./lang";
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export const toKey = (d: Date) =>
@@ -47,11 +49,27 @@ export function monthGrid(y: number, mi: number): string[] {
   );
 }
 
-export const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+export const weekdays = () =>
+  L(["일", "월", "화", "수", "목", "금", "토"], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
 
+const MONTHS =
+  "January February March April May June July August September October November December".split(" ");
+
+/** "12월" / "December" (`short`: "Dec") */
+export const monthName = (mi: number, short = false) => L(`${mi + 1}월`, short ? MONTHS[mi].slice(0, 3) : MONTHS[mi]);
+
+/** "2026년 12월" / "December 2026" */
+export const yearMonth = (y: number, mi: number) => L(`${y}년 ${mi + 1}월`, `${MONTHS[mi]} ${y}`);
+
+/** "12월 15일" / "Dec 15" */
+export const monthDay = (mi: number, d: number) => L(`${mi + 1}월 ${d}일`, `${monthName(mi, true)} ${d}`);
+
+/** "12월 15일 (화)" / "Tue, Dec 15" */
 export function dayTitle(key: string): string {
   const d = fromKey(key)!;
-  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAYS[d.getDay()]})`;
+  const day = monthDay(d.getMonth(), d.getDate());
+  const week = weekdays()[d.getDay()];
+  return L(`${day} (${week})`, `${week}, ${day}`);
 }
 
 /** The Sunday that starts the week holding this day. */

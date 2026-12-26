@@ -1,4 +1,4 @@
-import { WEEKDAYS, monthGrid, monthKey } from "./dates";
+import { monthGrid, monthKey, weekdays, yearMonth } from "./dates";
 import { anniversariesOn, type Anniversary } from "./anniversary";
 import { holidayName } from "./holidays";
 import { strokePath } from "./ink";
@@ -74,7 +74,7 @@ export async function drawMonth(m: MonthPicture, kind: PictureKind): Promise<Blo
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = C.ink;
   ctx.font = font(kind === "wallpaper" ? 46 : 52, 700);
-  ctx.fillText(`${m.year}년 ${m.month + 1}월`, box.x + 4, box.y + 50);
+  ctx.fillText(yearMonth(m.year, m.month), box.x + 4, box.y + 50);
   ctx.font = font(26, 700);
   ctx.fillStyle = C.accent;
   ctx.textAlign = "right";
@@ -87,7 +87,7 @@ export async function drawMonth(m: MonthPicture, kind: PictureKind): Promise<Blo
   const wdY = box.y + 96;
   ctx.font = font(24, 500);
   ctx.textAlign = "center";
-  WEEKDAYS.forEach((w, i) => {
+  weekdays().forEach((w, i) => {
     ctx.fillStyle = i === 0 ? C.red : i === 6 ? C.blue : C.muted;
     ctx.fillText(w, box.x + i * (colW + gap) + colW / 2, wdY);
   });

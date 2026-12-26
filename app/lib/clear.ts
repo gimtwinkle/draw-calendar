@@ -16,6 +16,7 @@ import {
 } from "./store";
 import { sortKeepingFixes } from "./time";
 import type { DayDoc } from "./types";
+import { L } from "./lang";
 
 /**
  * Clearing days: a single one, or a whole month. In a shared schedule only what I wrote goes.
@@ -63,11 +64,11 @@ export function describe(f: Found): string {
   const inked = docs.filter((d) => d.strokes.length).length;
   const marked = Object.keys(f.marks).length;
   return [
-    lines && `글 ${lines}줄`,
-    inked && `손글씨 ${inked}일`,
-    f.photos.length && `사진 ${f.photos.length}장`,
-    marked && `근무 표시 ${marked}일`,
-    f.periods.length && `기간 일정 ${f.periods.length}개`,
+    lines && L(`글 ${lines}줄`, `${lines} ${lines === 1 ? "line" : "lines"}`),
+    inked && L(`손글씨 ${inked}일`, `handwriting on ${inked} ${inked === 1 ? "day" : "days"}`),
+    f.photos.length && L(`사진 ${f.photos.length}장`, `${f.photos.length} ${f.photos.length === 1 ? "photo" : "photos"}`),
+    marked && L(`근무 표시 ${marked}일`, `${marked} shift ${marked === 1 ? "mark" : "marks"}`),
+    f.periods.length && L(`기간 일정 ${f.periods.length}개`, `${f.periods.length} multi-day ${f.periods.length === 1 ? "event" : "events"}`),
   ]
     .filter(Boolean)
     .join(" · ");

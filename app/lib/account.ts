@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, pathOf } from "./api";
+import { L } from "./lang";
 
 /**
  * Who's signed in and which shared schedule is open.
@@ -130,7 +131,7 @@ function start() {
     state = {
       ...state,
       loginFailed: true,
-      error: failed === "access_denied" ? "로그인을 취소했어요." : `로그인하지 못했어요. 다시 해 보세요. (${failed})`,
+      error: failed === "access_denied" ? L("로그인을 취소했어요.", "Sign-in was cancelled.") : L(`로그인하지 못했어요. 다시 해 보세요. (${failed})`, `Couldn't sign in. Please try again. (${failed})`),
     };
   }
   void refreshAccount();
@@ -198,13 +199,13 @@ async function load() {
     let first = false;
     if (calendars.length === 0) {
       // Only makes one if this account still has none (another device may have just made it).
-      const made = await api<{ id: string | null }>("/calendars", { body: { name: "우리 스케줄", ifNone: true } });
+      const made = await api<{ id: string | null }>("/calendars", { body: { name: L("우리 스케줄", "Our schedule"), ifNone: true } });
       first = !!made.id;
       calendars = (await api<MeResponse>("/me")).calendars ?? [];
     } else if (localName && !me.name) {
       calendars = (await api<MeResponse>("/me")).calendars ?? calendars; // shows the name just saved
     }
-    if (calendars.length === 0) throw new Error("스케줄을 만들지 못했어요");
+    if (calendars.length === 0) throw new Error(L("스케줄을 만들지 못했어요", "Couldn't make a schedule"));
     const saved = localStorage.getItem(ACTIVE);
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
     set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, error: undefined });
@@ -238,7 +239,7 @@ export function switchCalendar(id: string) {
 export async function bringLocal(): Promise<void> {
   const s = account();
   const cal = activeCalendar();
-  if (!cal || !s.userId) throw new Error("로그인이 필요해요");
+  if (!cal || !s.userId) throw new Error(L("로그인이 필요해요", "Please sign in"));
   const { uploadLocalData } = await import("./remote");
   await uploadLocalData(cal.id, s.userId, localStorage.getItem(LOCAL_ME));
   set({ left: 0, askLeft: false });
@@ -293,7 +294,7 @@ export async function saveProfileName(name: string) {
 export async function createInviteLink(): Promise<string> {
   const s = account();
   const cal = activeCalendar();
-  if (!cal || !s.userId) throw new Error("로그인이 필요해요");
+  if (!cal || !s.userId) throw new Error(L("로그인이 필요해요", "Please sign in"));
   const { token } = await api<{ token: string }>(`/calendars/${cal.id}/invites`, { body: {} });
   return `${window.location.origin}/invite/${token}`;
 }

@@ -13,6 +13,7 @@ import { styleLabel } from "../../lib/styles";
 import { formatMinutes, parseTime } from "../../lib/time";
 import { newId, type Entry, type Run, type StyleKey } from "../../lib/types";
 import { textStyleClass } from "../textStyles";
+import { L } from "../../lib/lang";
 
 /** Live values the editor reads from React. */
 export interface PlannerContext {
@@ -318,7 +319,7 @@ export function plannerExtensions(ctx: PlannerContext) {
                     (id === me ? ctx.myName() : null) ||
                     (p.attrs.authorName as string | null) ||
                     ctx.memberName(id) ||
-                    (id === me ? "나" : "?");
+                    (id === me ? L("나", "Me") : "?");
                   const color = authorColor(id);
                   decos.push(
                     Decoration.widget(pos + 1, () => nameTag(name, color), {
@@ -345,11 +346,11 @@ export function plannerExtensions(ctx: PlannerContext) {
                 }
                 if (p.content.size === 0 && after && needsFix(after) && after.attrs.struckBy === me) {
                   classes.push("is-fix");
-                  attrs["data-placeholder"] = "정정 내용을 써 주세요 (필수)";
+                  attrs["data-placeholder"] = L("정정 내용을 써 주세요 (필수)", "Write the correction here (required)");
                 }
                 if (onlyBlank) {
                   classes.push("is-empty-doc");
-                  attrs["data-placeholder"] = "여기에 쭉 써 내려가세요";
+                  attrs["data-placeholder"] = L("여기에 쭉 써 내려가세요", "Just start writing here");
                 }
                 if (classes.length) attrs.class = classes.join(" ");
                 if (Object.keys(attrs).length) decos.push(Decoration.node(pos, pos + p.nodeSize, attrs));

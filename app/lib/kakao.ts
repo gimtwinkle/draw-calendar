@@ -1,4 +1,5 @@
 import { getTouch } from "./device";
+import { L } from "./lang";
 
 /**
  * Inviting through KakaoTalk. With a Kakao JavaScript key on the server (KAKAO_JS_KEY) a message with a button goes
@@ -47,7 +48,7 @@ export function readyKakao(key: string): Promise<void> {
 export type Invited = "sent" | "copied" | "again" | "cancelled";
 
 export async function inviteByKakao(link: string, from: string, key?: string): Promise<Invited> {
-  const text = `${from}님이 whatev 스케줄에 초대했어요. 같이 써요!`;
+  const text = L(`${from}님이 whatev 스케줄에 초대했어요. 같이 써요!`, `${from} invited you to a whatev schedule. Let's plan together!`);
   if (key) {
     try {
       await readyKakao(key);
@@ -56,13 +57,13 @@ export async function inviteByKakao(link: string, from: string, key?: string): P
         objectType: "feed",
         content: {
           title: text,
-          description: "카카오로 로그인하면 바로 함께 쓸 수 있어요. 링크는 14일 동안 쓸 수 있어요.",
+          description: L("카카오로 로그인하면 바로 함께 쓸 수 있어요. 링크는 14일 동안 쓸 수 있어요.", "Sign in and you can write on it together. The link works for 14 days."),
           imageUrl: `${window.location.origin}/icon-512.png`,
           imageWidth: 512,
           imageHeight: 512,
           link: to,
         },
-        buttons: [{ title: "초대 받기", link: to }],
+        buttons: [{ title: L("초대 받기", "Join"), link: to }],
       });
       return "sent";
     } catch {
@@ -71,7 +72,7 @@ export async function inviteByKakao(link: string, from: string, key?: string): P
   }
   if (getTouch() && "share" in navigator) {
     try {
-      await navigator.share({ title: "whatev 초대", text, url: link });
+      await navigator.share({ title: L("whatev 초대", "whatev invitation"), text, url: link });
       return "sent";
     } catch (e) {
       const name = (e as Error).name;

@@ -5,6 +5,7 @@ import { errText, useIsShared } from "../lib/account";
 import { clearFound, describe, findMine, isEmpty, type Cleared, type Found } from "../lib/clear";
 import picker from "./StylePicker.module.css";
 import ann from "./AnniversarySheet.module.css";
+import { L } from "../lib/lang";
 import css from "./ClearSheet.module.css";
 
 /** Clear a day or a whole month: says what would go, and asks. */
@@ -56,7 +57,7 @@ export default function ClearSheet({
     try {
       onCleared(await clearFound(found));
     } catch (e) {
-      setError(`다 지우지 못했어요. 다시 해 보세요. (${errText(e)})`);
+      setError(L(`다 지우지 못했어요. 다시 해 보세요. (${errText(e)})`, `Couldn't clear everything. Please try again. (${errText(e)})`));
       setBusy(false);
       findMine(asked).then(setFound, () => {});
     }
@@ -81,24 +82,27 @@ export default function ClearSheet({
           <strong>{title}</strong>
         </div>
         <p className={css.what}>
-          {!found ? (error ? "" : "확인하는 중…") : nothing ? `${shared ? "내가 쓴 " : ""}지울 내용이 없어요.` : describe(found)}
+          {!found ? (error ? "" : L("확인하는 중…", "Checking…")) : nothing ? L(`${shared ? "내가 쓴 " : ""}지울 내용이 없어요.`, `Nothing ${shared ? "of yours " : ""}to clear.`) : describe(found)}
         </p>
         {found && !nothing && (
           <p className={picker.subtitle}>
-            {shared && "내가 쓴 것만 지워요. "}기념일{asked.length > 1 ? "과 다른 달로 이어지는 기간 일정" : "과 여러 날에 걸친 기간 일정"}은 남아요.
+            {shared && L("내가 쓴 것만 지워요. ", "Only what you wrote is cleared. ")}
+            {asked.length > 1
+              ? L("기념일과 다른 달로 이어지는 기간 일정은 남아요.", "Special days and events that run into another month stay.")
+              : L("기념일과 여러 날에 걸친 기간 일정은 남아요.", "Special days and multi-day events stay.")}
           </p>
         )}
         {error && <p className={css.error}>{error}</p>}
         <button type="button" className={css.clear} disabled={!found || nothing || busy} onClick={clear}>
-          {busy ? "지우는 중…" : button}
+          {busy ? L("지우는 중…", "Clearing…") : button}
         </button>
         {onPeriod && (
           <button type="button" className={css.period} disabled={busy} onClick={onPeriod}>
-            기간 일정 넣기
+            {L("기간 일정 넣기", "Add a multi-day event")}
           </button>
         )}
         <button type="button" className={ann.close} disabled={busy} onClick={close}>
-          닫기
+          {L("닫기", "Close")}
         </button>
       </div>
     </div>
