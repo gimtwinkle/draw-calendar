@@ -48,7 +48,20 @@ const HOLD_IMAGE_MS = 1000;
 const NO_DOCS: Record<string, DayDoc> = {};
 
 export default function MonthView() {
-  const params = useSearchParams();
+  const address = useSearchParams();
+  // A page turned by hand shows at once; the address (which Next follows a little later) catches up.
+  const [ahead, setAhead] = useState<string | null>(null);
+  const params = ahead ? new URLSearchParams(ahead) : address;
+  const caughtUp = ahead !== null && address.toString() === ahead;
+  useEffect(() => {
+    if (ahead === null) return;
+    const t = window.setTimeout(() => setAhead(null), caughtUp ? 0 : 700);
+    return () => window.clearTimeout(t);
+  }, [ahead, caughtUp]);
+  const turnTo = (q: string) => {
+    setAhead(q);
+    window.history.replaceState(null, "", `/?${q}`);
+  };
   const today = todayKey();
   const layout = useLayout();
   // 주: ?w= picks the week (any day in it). Without ?m=, the month shown is the one its Saturday falls in.
@@ -614,7 +627,7 @@ export default function MonthView() {
           flash={flash}
           // scrolled a page up or down: that week becomes the one in the address
           onWeek={(w) => {
-            router.replace(`/?w=${w}`, { scroll: false });
+            turnTo(`w=${w}`);
           }}
         />
       ) : (
@@ -627,11 +640,11 @@ export default function MonthView() {
             ))}
           </div>
 
-          {/* drag up for next month, down for last month; letting go snaps to a whole month */}
+          {/* drag up for next month, down for last month; letting go turns a whole month */}
           <SnapPager
             at={cur}
             onMove={(step) => {
-              router.replace(`/?m=${monthKey(y, mi + step)}`, { scroll: false });
+              turnTo(`m=${monthKey(y, mi + step)}`);
             }}
             page={(n) => {
               const month = monthKey(y, mi + n);
@@ -643,6 +656,7 @@ export default function MonthView() {
               );
               return (
                 <div
+                  key={month}
                   className={`${css.grid} ${stamping ? css.stamping : ""}`}
                   {...(n === 0
                     ? {

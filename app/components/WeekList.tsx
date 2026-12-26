@@ -45,6 +45,7 @@ export default function WeekList({
       onMove={(step) => onWeek(addDays(start, 7 * step))}
       page={(n) => (
         <WeekPage
+          key={addDays(start, 7 * n)}
           start={addDays(start, 7 * n)}
           docs={docs}
           anns={anns}

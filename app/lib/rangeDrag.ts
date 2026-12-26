@@ -125,6 +125,8 @@ export function useRangeDrag({
       if (te.touches.length) return;
       off();
       const t = te.changedTouches[0];
+      // no click after it: whatever opens now lies under this finger
+      if (st.current?.on && e.cancelable) e.preventDefault();
       if (st.current?.on) live.current?.finish(t?.clientX ?? -1, t?.clientY ?? -1);
     };
     const off = () => {

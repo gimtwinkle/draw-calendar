@@ -28,7 +28,7 @@ export default function ClearSheet({
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** pressed since it opened: the finger that held the day down lifts over this sheet */
+  /** pressed since it opened: the finger that held the day down lifts over this sheet, maybe right on a button */
   const pressed = useRef(false);
   const [asked] = useState(days);
 
@@ -67,7 +67,12 @@ export default function ClearSheet({
     <div
       className={picker.backdrop}
       onPointerDownCapture={() => (pressed.current = true)}
-      onClick={() => pressed.current && close()}
+      onClickCapture={(e) => {
+        if (pressed.current || e.detail === 0) return; // (0: from the keyboard)
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onClick={close}
       data-nogesture
     >
       <div className={picker.sheet} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
