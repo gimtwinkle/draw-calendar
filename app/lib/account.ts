@@ -26,6 +26,8 @@ export interface AccountState {
   calendarId?: string;
   /** Sign-in methods the server has set up. */
   providers?: string[];
+  /** Kakao JavaScript key, when invitations can go out as a KakaoTalk message */
+  kakaoJs?: string;
   error?: string;
   /** Written on this device while signed out and not in the account: how many days (or other things). */
   left?: number;
@@ -40,6 +42,7 @@ interface MeResponse {
   name?: string | null;
   calendars?: SharedCalendar[];
   providers?: string[];
+  kakaoJs?: string;
 }
 
 const LOCAL_ME = "draw-calendar:local-me";
@@ -204,7 +207,7 @@ async function load() {
     if (calendars.length === 0) throw new Error("스케줄을 만들지 못했어요");
     const saved = localStorage.getItem(ACTIVE);
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
-    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, error: undefined });
+    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, error: undefined });
     // A name chosen while all this was loading: save it now.
     if (pendingName) {
       const n = pendingName;

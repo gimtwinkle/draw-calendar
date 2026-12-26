@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { drawMonth, type MonthPicture, type PictureKind } from "../lib/calendarImage";
 import { monthGrid } from "../lib/dates";
 import { getTouch } from "../lib/device";
+import { docsBy } from "../lib/memberView";
 import { loadDays } from "../lib/store";
 import picker from "./StylePicker.module.css";
 import ann from "./AnniversarySheet.module.css";
@@ -28,7 +29,8 @@ export default function ImageSheet({ month, onClose }: { month: MonthPicture; on
     let made: Pics | null = null;
     (async () => {
       // every day of the month (the 주 view may have loaded only a few weeks)
-      const docs = { ...(await loadDays(monthGrid(month.year, month.month))), ...month.docs };
+      const all = { ...(await loadDays(monthGrid(month.year, month.month))), ...month.docs };
+      const docs = docsBy(all, month.who);
       const full = { ...month, docs };
       const [a, b] = await Promise.all([drawMonth(full, "share"), drawMonth(full, "wallpaper")]);
       const file = (blob: Blob, n: string) => new File([blob], n, { type: "image/png" });

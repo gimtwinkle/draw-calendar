@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Logo from "./Logo";
 import {
   bringLocal,
@@ -13,9 +13,9 @@ import {
   switchCalendar,
   useAccount,
 } from "../lib/account";
+import { inviteByKakao, readyKakao, type Invited } from "../lib/kakao";
 import { installOn } from "../lib/install";
-import { authorColor, useMyName } from "../lib/me";
-import { tutorialEvent } from "../lib/tutorial";
+import { authorColor, myName, useMyName } from "../lib/me";
 import NameSetup from "./NameSetup";
 import picker from "./StylePicker.module.css";
 import css from "./AccountSheet.module.css";
@@ -31,18 +31,38 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [link, setLink] = useState<string | null>(null);
+  const [made, setMade] = useState<{ cal: string; url: string } | null>(null);
+  const [invited, setInvited] = useState<Invited | null>(null);
   const [copied, setCopied] = useState(false);
   const [askName, setAskName] = useState(false);
-  const makeLink = () =>
-    run(async () => {
-      setLink(await createInviteLink());
-      tutorialEvent("invite-link");
-    });
+  /** what goes on once a name is set */
+  const afterName = useRef<() => void>(() => {});
+  // Sharing starts here, so this is when a name is needed.
+  const named = (f: () => void) => {
+    if (name) return f();
+    afterName.current = f;
+    setAskName(true);
+  };
 
+  // A link belongs to one schedule: switching to another one needs a new link.
+  const link = made && made.cal === acct.calendarId ? made.url : null;
+  const getLink = async () => {
+    if (link) return link;
+    const url = await createInviteLink();
+    setMade({ cal: acct.calendarId!, url });
+    setCopied(false);
+    return url;
+  };
+  const makeLink = () => run(async () => void (await getLink()));
+  const kakaoInvite = () =>
+    run(async () => {
+      setInvited(null);
+      setInvited(await inviteByKakao(await getLink(), myName() || "친구", acct.kakaoJs));
+    });
+  const kakaoJs = acct.status === "ready" ? acct.kakaoJs : undefined;
   useEffect(() => {
-    tutorialEvent("account-open");
-  }, []);
+    if (kakaoJs) readyKakao(kakaoJs).catch(() => {});
+  }, [kakaoJs]);
 
   useEffect(() => {
     if (!onClose) return;
@@ -87,7 +107,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
             계정을 연결하면 폰·패드·컴퓨터 어디서든 같은 스케줄을 이어서 쓰고, 가족·친구를 초대해 함께 쓸 수도 있어요.
             이 기기에 쓴 내용은 그대로 가져갈 수 있어요.
           </p>
-          <div className={css.logins} data-tut="login">
+          <div className={css.logins}>
             {providers.includes("kakao") && (
               <button type="button" className={css.kakao} disabled={busy} onClick={() => run(() => signInWith("kakao", returnTo))}>
                 카카오로 계속하기
@@ -195,24 +215,36 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
         )}
 
         <section className={css.section}>
-          <h3>링크로 초대하기</h3>
-          <p className={picker.subtitle}>링크를 받은 사람이 로그인하면 이 스케줄을 같이 쓸 수 있어요. 링크는 14일 동안 쓸 수 있어요.</p>
+          <h3>초대하기</h3>
+          <p className={picker.subtitle}>초대를 받은 사람이 로그인하면 이 스케줄을 같이 쓸 수 있어요. 초대 링크는 14일 동안 쓸 수 있어요.</p>
+          <button type="button" className={css.kakaoInvite} disabled={busy || !cal} onClick={() => named(kakaoInvite)}>
+            {/* a speech bubble */}
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              <path d="M12 3.5c-5.2 0-9.4 3.3-9.4 7.4 0 2.6 1.7 4.9 4.3 6.2l-.9 3.3c-.1.3.3.6.6.4l3.9-2.6c.5.1 1 .1 1.5.1 5.2 0 9.4-3.3 9.4-7.4S17.2 3.5 12 3.5Z" />
+            </svg>
+            카카오톡으로 초대하기
+          </button>
+          {(invited === "copied" || invited === "again") && (
+            <p className={css.invited} role="status">
+              {invited === "copied"
+                ? "초대 메시지를 복사했어요. 카카오톡 대화방에 붙여넣어 보내세요."
+                : "초대 링크가 준비됐어요. 버튼을 한 번 더 눌러 주세요."}
+            </p>
+          )}
           {link ? (
-            <div className={css.linkBox} data-tut="invite-send">
+            <div className={css.linkBox}>
               <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="초대 링크" />
               <button
                 type="button"
                 onClick={async () => {
                   await navigator.clipboard?.writeText(link);
                   setCopied(true);
-                  tutorialEvent("invite-sent");
                 }}
               >
                 {copied ? "복사됨" : "복사"}
               </button>
               {typeof navigator !== "undefined" && "share" in navigator && (
                 <button type="button" onClick={() => {
-                    tutorialEvent("invite-sent");
                     void navigator.share({ title: "whatev 초대", url: link }).catch(() => {});
                   }}>
                   공유
@@ -222,13 +254,11 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           ) : (
             <button
               type="button"
-              className={picker.done}
+              className={css.linkOnly}
               disabled={busy || !cal}
-              data-tut="invite"
-              // Sharing starts here, so this is when a name is needed.
-              onClick={() => (name ? makeLink() : setAskName(true))}
+              onClick={() => named(makeLink)}
             >
-              초대 링크 만들기
+              링크만 만들기
             </button>
           )}
         </section>
@@ -254,7 +284,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
             force
             onDone={() => {
               setAskName(false);
-              void makeLink();
+              afterName.current();
             }}
           />
         )}

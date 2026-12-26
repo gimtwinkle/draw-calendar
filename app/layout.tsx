@@ -3,6 +3,8 @@ import { THEME_SCRIPT } from "./lib/themes";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  // for link previews, which need whole addresses
+  metadataBase: new URL("https://draw-calendar.whatev.workers.dev"),
   title: "whatev",
   description: "타이핑과 펜슬로 함께 쓰는 한 달 스케줄러",
   appleWebApp: { capable: true, title: "whatev", statusBarStyle: "default" },

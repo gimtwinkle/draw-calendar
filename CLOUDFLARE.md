@@ -35,6 +35,7 @@
    npx wrangler secret put BETTER_AUTH_SECRET
    npx wrangler secret put KAKAO_CLIENT_ID
    npx wrangler secret put KAKAO_CLIENT_SECRET
+   npx wrangler secret put KAKAO_JS_KEY
    npx wrangler secret put GOOGLE_CLIENT_ID
    npx wrangler secret put GOOGLE_CLIENT_SECRET
    npx wrangler secret put RESEND_API_KEY
@@ -66,6 +67,14 @@
 - Google: `https://(배포 주소)/api/auth/callback/google`, `http://localhost:3000/api/auth/callback/google`
 
 카카오는 비즈 앱이 아니면 이메일을 주지 않아요. 이때는 이메일 없이 로그인되고, 계정 화면에 이메일이 나오지 않아요.
+
+## 카카오톡으로 초대하기
+developers.kakao.com에서 로그인에 쓰는 앱을 열어요.
+1. [앱] > [플랫폼 키] > [JavaScript 키]를 눌러 [JavaScript SDK 도메인]에 `https://(배포 주소)`를 등록해요.
+2. [앱] > [제품 링크 관리] > [웹 도메인]에도 같은 주소를 등록해요. 메시지의 버튼이 이 주소로만 열려요.
+3. JavaScript 키를 `KAKAO_JS_KEY`에 넣어요.
+
+키가 없으면 폰·패드에서는 공유 창이 열리고(카카오톡을 고르면 돼요), 컴퓨터에서는 초대 메시지가 복사돼요.
 
 ## 확인하기
 - `npm run check:server`: 서버 코드 타입 검사

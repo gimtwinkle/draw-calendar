@@ -26,7 +26,7 @@ import {
   savePhoto,
 } from "../lib/store";
 import { shrinkPhoto } from "../lib/photo";
-import { shiftOf, type Shifts } from "../lib/shift";
+import { NO_SHIFTS, shiftsOn } from "../lib/shift";
 import { periodBg, periodsOn, type Period } from "../lib/period";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
@@ -51,8 +51,6 @@ import { keyboardUp, useVisibleArea } from "../lib/viewport";
 import { LiveInk } from "../lib/liveInk";
 import PencilGrain, { PENCIL_FILTER } from "./PencilGrain";
 import StylePicker from "./StylePicker";
-import Tutorial from "./Tutorial";
-import { tutorialEvent, useTutorial } from "../lib/tutorial";
 import { textStyleClass } from "./textStyles";
 import css from "./DayView.module.css";
 
@@ -332,11 +330,11 @@ export default function DayView() {
     if (source !== "loading") loadPeriods().then(setPeriods);
   }, [source]);
   // the day's shift mark (stamped on the month page)
-  const [shifts, setShifts] = useState<Shifts>({});
+  const [shifts, setShifts] = useState(NO_SHIFTS);
   useEffect(() => {
     if (source !== "loading") loadShifts().then(setShifts);
   }, [source]);
-  const shift = shiftOf(shifts[date]);
+  const dayShifts = shiftsOn(shifts, date);
 
   // One photo per day, above the page. Kept with the day it was loaded for, so another day's never shows.
   const [photoOf, setPhotoOf] = useState<{ day: string; data: string | null } | null>(null);
@@ -368,13 +366,6 @@ export default function DayView() {
   }, [setNotice]);
   const flashRef = useRef<Set<string>>(new Set());
   const [picker, setPicker] = useState<PickerTarget | null>(null);
-  const pickerKind = picker?.kind ?? null;
-  const hadPicker = useRef(false);
-  useEffect(() => {
-    if (pickerKind) tutorialEvent(`picker-${pickerKind}`);
-    else if (hadPicker.current) tutorialEvent("picker-close");
-    hadPicker.current = !!pickerKind;
-  }, [pickerKind]);
   const [, setTick] = useState(0);
 
   const [current, setCurrentState] = useState<{ styles: StyleKey[]; sticker: string }>({ styles: [], sticker: "⭐" });
@@ -387,7 +378,6 @@ export default function DayView() {
   const [typing, setTyping] = useState(false);
   const typedAt = useRef(-Infinity);
   const canDraw = useIsPad();
-  const coaching = useTutorial().active;
   const [fingerDraw, setFingerDraw] = useState(false);
   // the stroke being drawn (see LiveInk): never in React state, so drawing doesn't re-render the page
   const liveCanvas = useRef<HTMLCanvasElement>(null);
@@ -463,7 +453,7 @@ export default function DayView() {
     flashIds: () => flashRef.current,
   }));
 
-  // The line being typed never hides under the top bar (and the tutorial's line below it).
+  // The line being typed never hides under the top bar.
   const showCaret = (ed: Editor) => {
     if (!keyboardUp() || !ed.view.hasFocus()) return;
     const top = ed.view.coordsAtPos(ed.state.selection.head).top;
@@ -728,8 +718,6 @@ export default function DayView() {
     setDirty(false);
     editor.commands.blur();
     setSavedFlash(true);
-    if (tidy.length) tutorialEvent("wrote");
-    tutorialEvent("saved");
     window.setTimeout(() => {
       setSavedFlash(false);
       flashRef.current = new Set();
@@ -973,7 +961,6 @@ export default function DayView() {
   const pen = penFor(penStyles);
 
   const setInk = (next: Stroke[]) => {
-    if (next.length > strokesRef.current.length) tutorialEvent("ink");
     strokesRef.current = next;
     setStrokes(next);
     // Handwriting is kept as it's drawn, but 저장 lights up for it just like for typing.
@@ -1167,7 +1154,6 @@ export default function DayView() {
   useNavGestures({
     disabled: () => !valid || fingerDrawRef.current || drawing.current !== null,
     onSwipe: (dir) => {
-      tutorialEvent("swipe-day");
       router.push(`/day/${addDays(date, dir === "up" || dir === "left" ? 1 : -1)}`);
     },
     onPinchIn: () => router.push(`/?m=${date.slice(0, 7)}`),
@@ -1238,7 +1224,7 @@ export default function DayView() {
       {/* The header and the anniversary row stay on top while the page scrolls. */}
       <div className={css.top} ref={topRef}>
         <header className={css.header}>
-          <Link className={css.back} href={`/?m=${month}&w=${date}`} data-tut="back">
+          <Link className={css.back} href={`/?m=${month}&w=${date}`}>
             ‹ {Number(month.slice(5))}월
           </Link>
           <div className={css.titleBox}>
@@ -1255,13 +1241,15 @@ export default function DayView() {
           </button>
         </header>
 
-        {(shift || holidayName(date) || anniversariesOn(anns, date).length > 0 || periodsOn(periods, date).length > 0) && (
+        {(dayShifts.length > 0 || holidayName(date) || anniversariesOn(anns, date).length > 0 || periodsOn(periods, date).length > 0) && (
           <div className={css.dayInfo} data-ui>
-            {shift && (
-              <span className={css.period} style={{ background: shift.color }}>
-                {shift.label}
+            {dayShifts.map((s) => (
+              <span key={s.userId ?? ""} className={css.period} style={{ background: s.bg }}>
+                {/* sharing: whose it is */}
+                {isShared() && s.userId && <small>{memberName(s.userId)} </small>}
+                {s.label}
               </span>
-            )}
+            ))}
             {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
             {periodsOn(periods, date).map((p) => (
               <span key={p.id} className={css.period} style={{ background: periodBg(p.color) }}>
@@ -1292,7 +1280,7 @@ export default function DayView() {
 
       <div
         ref={pageRef}
-        className={`${css.page} ${fingerDraw ? css.drawMode : ""} ${eraser ? css.eraseMode : ""} ${coaching ? css.withCoach : ""}`}
+        className={`${css.page} ${fingerDraw ? css.drawMode : ""} ${eraser ? css.eraseMode : ""}`}
         // fills the rest of the screen (no scrolling on an empty page), taller when the handwriting needs it
         style={{ minHeight: `${minPageHeight}px` }}
         onClick={onPageClick}
@@ -1401,7 +1389,6 @@ export default function DayView() {
         <button
           type="button"
           className={`${css.tool} ${fingerDraw ? css.on : ""}`}
-          data-tut="draw"
           onClick={() => {
             if (!fingerDraw) stopTyping(editor);
             setFingerDraw((v) => !v);
@@ -1440,7 +1427,6 @@ export default function DayView() {
           }}
           onPointerDown={(e) => e.preventDefault()} // keeps the keyboard and caret where they are until it saves
           data-ui
-          data-tut="save"
         >
           ✓ 저장
         </button>
@@ -1545,7 +1531,6 @@ export default function DayView() {
           </div>
         </div>
       )}
-      <Tutorial page="day" overSheet={!!picker} />
       <NameSetup />
     </main>
   );
