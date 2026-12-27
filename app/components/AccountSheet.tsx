@@ -80,7 +80,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           </div>
           <p className={picker.subtitle}>
             계정을 연결하면 링크로 가족·친구를 초대해서 같은 스케줄을 함께 쓸 수 있어요. 이 기기에 쓴 내용은 처음
-            연결할 때 그대로 옮겨져요.
+            연결할 때 나만의 캘린더로 그대로 옮겨져요.
           </p>
           <div className={css.logins} data-tut="login">
             {providers.includes("kakao") && (
@@ -139,15 +139,31 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
                 key={c.id}
                 type="button"
                 className={c.id === acct.calendarId ? css.calOn : ""}
-                onClick={() => switchCalendar(c.id)}
+                aria-pressed={c.id === acct.calendarId}
+                data-tut={c.kind === "shared" ? "pick-shared" : undefined}
+                onClick={() => {
+                  switchCalendar(c.id);
+                  // the link made before was for the other calendar
+                  setLink(null);
+                  setCopied(false);
+                }}
               >
-                {c.name} · {c.members.length}명
+                {c.kind === "private" ? `🔒 ${c.name}` : `${c.name} · ${c.members.length}명`}
               </button>
             ))}
           </div>
         )}
 
-        {cal && (
+        {cal?.kind === "private" && (
+          <section className={css.section}>
+            <h3>🔒 {cal.name}</h3>
+            <p className={picker.subtitle}>
+              나만 볼 수 있어요. 함께 쓰거나 초대하려면 위에서 공유 캘린더를 골라 주세요.
+            </p>
+          </section>
+        )}
+
+        {cal?.kind === "shared" && (
           <section className={css.section}>
             <h3>{cal.name} · 함께 쓰는 사람</h3>
             <div className={css.members}>
@@ -160,44 +176,46 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           </section>
         )}
 
-        <section className={css.section}>
-          <h3>링크로 초대하기</h3>
-          <p className={picker.subtitle}>링크를 받은 사람이 로그인하면 이 스케줄을 같이 쓸 수 있어요. 링크는 14일 동안 쓸 수 있어요.</p>
-          {link ? (
-            <div className={css.linkBox} data-tut="invite-send">
-              <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="초대 링크" />
+        {cal?.kind === "shared" && (
+          <section className={css.section}>
+            <h3>링크로 초대하기</h3>
+            <p className={picker.subtitle}>링크를 받은 사람이 로그인하면 이 스케줄을 같이 쓸 수 있어요. 링크는 14일 동안 쓸 수 있어요.</p>
+            {link ? (
+              <div className={css.linkBox} data-tut="invite-send">
+                <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="초대 링크" />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard?.writeText(link);
+                    setCopied(true);
+                    tutorialEvent("invite-sent");
+                  }}
+                >
+                  {copied ? "복사됨" : "복사"}
+                </button>
+                {typeof navigator !== "undefined" && "share" in navigator && (
+                  <button type="button" onClick={() => {
+                      tutorialEvent("invite-sent");
+                      void navigator.share({ title: "whatev 초대", url: link }).catch(() => {});
+                    }}>
+                    공유
+                  </button>
+                )}
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={async () => {
-                  await navigator.clipboard?.writeText(link);
-                  setCopied(true);
-                  tutorialEvent("invite-sent");
-                }}
+                className={picker.done}
+                disabled={busy}
+                data-tut="invite"
+                // Sharing starts here, so this is when a name is needed.
+                onClick={() => (name ? makeLink() : setAskName(true))}
               >
-                {copied ? "복사됨" : "복사"}
+                초대 링크 만들기
               </button>
-              {typeof navigator !== "undefined" && "share" in navigator && (
-                <button type="button" onClick={() => {
-                    tutorialEvent("invite-sent");
-                    void navigator.share({ title: "whatev 초대", url: link }).catch(() => {});
-                  }}>
-                  공유
-                </button>
-              )}
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={picker.done}
-              disabled={busy || !cal}
-              data-tut="invite"
-              // Sharing starts here, so this is when a name is needed.
-              onClick={() => (name ? makeLink() : setAskName(true))}
-            >
-              초대 링크 만들기
-            </button>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
         <button type="button" className={css.logout} onClick={() => run(signOut)}>
           로그아웃

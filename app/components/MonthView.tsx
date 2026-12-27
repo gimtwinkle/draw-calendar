@@ -68,6 +68,7 @@ export default function MonthView() {
   // 음력 is off on phones unless switched on; small cells have no room for it.
   const showLunar = useSetting("showLunar", !isPhone);
   const acct = useAccount();
+  const openCal = acct.calendars.find((c) => c.id === acct.calendarId);
   const source =
     acct.status === "loading" ? "loading" : acct.status === "ready" && acct.calendarId ? acct.calendarId : "local";
   const [rev, setRev] = useState(0); // bumped when someone changes something
@@ -371,7 +372,7 @@ export default function MonthView() {
           aria-label="계정과 공유"
           title="계정과 공유"
         >
-          {/* two people: share the schedule; signed in, how many write in it */}
+          {/* two people: share the schedule; signed in, how many write in it (🔒: only me) */}
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -386,7 +387,7 @@ export default function MonthView() {
           </svg>
           {acct.status === "ready" && (
             <span className={css.shareCount}>
-              {acct.calendars.find((c) => c.id === acct.calendarId)?.members.length ?? 1}
+              {openCal?.kind === "private" ? "🔒" : (openCal?.members.length ?? 1)}
             </span>
           )}
         </button>

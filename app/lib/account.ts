@@ -15,6 +15,8 @@ export interface SharedCalendar {
   id: string;
   name: string;
   owner: string;
+  /** "private": only its owner ever sees it; it can't be invited to */
+  kind: "private" | "shared";
   members: Member[];
 }
 
@@ -172,17 +174,22 @@ async function load() {
     }
 
     let calendars = me.calendars ?? [];
-    let first = false;
-    if (calendars.length === 0) {
-      // Only makes one if this account still has none (another device may have just made it).
-      const made = await api<{ id: string | null }>("/calendars", { body: { name: "우리 스케줄", ifNone: true } });
-      first = !!made.id;
+    // A new account's private calendar, which takes in what was written on this device.
+    let fresh: string | null = null;
+    // Opened from an invite: that's the shared calendar, no need for an empty one besides.
+    const joining = window.location.pathname.startsWith("/invite/");
+    const has = (kind: SharedCalendar["kind"]) => calendars.some((c) => c.kind === kind);
+    if (!has("private") || (!has("shared") && !joining)) {
+      // Everyone has one of each; the server makes only what's missing.
+      fresh = (await api<{ id: string | null }>("/calendars", { body: { joining } })).id;
       calendars = (await api<MeResponse>("/me")).calendars ?? [];
     } else if (localName && !me.name) {
       calendars = (await api<MeResponse>("/me")).calendars ?? calendars; // shows the name just saved
     }
     if (calendars.length === 0) throw new Error("스케줄을 만들지 못했어요");
     const saved = localStorage.getItem(ACTIVE);
+    // Never picked one: the oldest. That's the private one for new accounts, and for
+    // people from before private calendars the shared one they've been writing in.
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
     set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, error: undefined });
     // A name chosen while all this was loading: save it now.
@@ -191,9 +198,9 @@ async function load() {
       pendingName = null;
       await saveProfileName(n);
     }
-    if (first) {
+    if (fresh) {
       const { uploadLocalData } = await import("./remote");
-      await uploadLocalData(calendarId, user.id, localStorage.getItem(LOCAL_ME));
+      await uploadLocalData(fresh, user.id, localStorage.getItem(LOCAL_ME));
       set({}); // pages reload their data
     }
   } catch (e) {
