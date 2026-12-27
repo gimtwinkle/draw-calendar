@@ -4,7 +4,6 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { acceptInvite, errText, forgetInvite, rememberInvite, useAccount } from "../lib/account";
 import AccountSheet from "./AccountSheet";
-import NameSetup from "./NameSetup";
 import { L } from "../lib/lang";
 import { useVisibleArea } from "../lib/viewport";
 import css from "./NameSetup.module.css";
@@ -16,7 +15,7 @@ export default function InviteView() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
-  useVisibleArea(); // typing a name must not leave the sheet pushed up
+  useVisibleArea(); // typing an email address must not leave the sheet pushed up
 
   useEffect(() => rememberInvite(token), [token]);
 
@@ -39,10 +38,7 @@ export default function InviteView() {
 
   if (acct.status === "signedOut") {
     return (
-      <>
-        <AccountSheet returnTo={typeof window === "undefined" ? undefined : window.location.href} />
-        <NameSetup force />
-      </>
+      <AccountSheet returnTo={typeof window === "undefined" ? undefined : window.location.href} />
     );
   }
 
@@ -60,7 +56,6 @@ export default function InviteView() {
               : L("함께 쓰는 스케줄에 들어가는 중…", "Joining the shared schedule…")}
         </p>
       </div>
-      <NameSetup force />
     </div>
   );
 }

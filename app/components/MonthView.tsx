@@ -22,7 +22,6 @@ import AccountSheet from "./AccountSheet";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
 import CellWords from "./CellWords";
 import InkThumb from "./InkThumb";
-import NameSetup from "./NameSetup";
 import GuideSheet, { BookIcon } from "./GuideSheet";
 import { textStyleClass } from "./textStyles";
 import { setLayout, useLayout, useTheme } from "../lib/theme";
@@ -38,7 +37,7 @@ import { docsBy, periodsBy, useMemberView, viewMember } from "../lib/memberView"
 import ThemeSheet from "./ThemeSheet";
 import ImageSheet from "./ImageSheet";
 import InstallSheet from "./InstallSheet";
-import PushAsk from "./PushAsk";
+import StartSteps from "./StartSteps";
 import { useIsApp } from "../lib/install";
 import { DayArt, Scene, TabFriend } from "./ForestDecor";
 import { L } from "../lib/lang";
@@ -297,8 +296,8 @@ export default function MonthView() {
     };
   }, [source]);
 
-  // Opens by itself when there's something to answer after signing in.
-  const sheetOpen = accountOpen || !!acct.askLeft || !!acct.loginFailed;
+  // Opens by itself when signing in didn't work. (Questions after signing in: StartSteps.)
+  const sheetOpen = accountOpen || !!acct.loginFailed;
 
   const caret = (
     <span className={css.caret} aria-hidden>
@@ -876,7 +875,6 @@ export default function MonthView() {
           </div>
         </div>
       )}
-      <NameSetup />
       {sheetOpen && (
         <AccountSheet
           onClose={() => {
@@ -919,7 +917,9 @@ export default function MonthView() {
           onClose={() => setClearing(null)}
         />
       )}
-      <PushAsk quiet={sheetOpen || !!cleared || stamping} />
+      <StartSteps
+        quiet={sheetOpen || !!cleared || stamping || themeOpen || installOpen || guideOpen || imageOpen || menuOpen || !!clearing || !!periodSheet}
+      />
       {cleared && (
         <div className={css.undo} role="status" data-ui>
           <span>{L("지웠어요.", "Cleared.")}</span>

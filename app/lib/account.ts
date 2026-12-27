@@ -39,6 +39,8 @@ export interface AccountState {
   left?: number;
   /** ask about `left` (until answered once) */
   askLeft?: boolean;
+  /** just signed in here, or joined a group: the name is looked at once */
+  welcome?: boolean;
   /** back from Kakao/Google without being signed in */
   loginFailed?: boolean;
 }
@@ -60,6 +62,8 @@ const ACTIVE = "draw-calendar:calendar";
 const ASKED = "draw-calendar:left-asked";
 /** the account as it was last, to start with while the server is asked again (the cookie is what lets anyone in) */
 const LAST = "draw-calendar:last-account";
+/** see AccountState.welcome */
+const WELCOME = "draw-calendar:welcome";
 /** the invitation being answered, to come back to if signing in loses its way */
 const INVITE = "draw-calendar:invite";
 
@@ -201,6 +205,7 @@ async function load() {
     const local = localStorage.getItem(LOCAL_ME);
     if (local) localStorage.setItem(ME, local);
     localStorage.removeItem(LAST);
+    localStorage.removeItem(WELCOME);
     forgetSeen();
     set({
       status: "signedOut",
@@ -209,8 +214,9 @@ async function load() {
       calendars: [],
       calendarId: undefined,
       providers: me.providers,
-      left: 0,
+      left: undefined,
       askLeft: false,
+      welcome: false,
     });
     return;
   }
@@ -249,6 +255,7 @@ async function load() {
     const saved = localStorage.getItem(ACTIVE);
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
     set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, canMake, error: undefined, loginFailed: false });
+    if (!localStorage.getItem(LAST)?.includes(user.id)) localStorage.setItem(WELCOME, "1");
     localStorage.setItem(LAST, JSON.stringify({ userId: user.id, email, calendars, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, canMake }));
     // A name chosen while all this was loading: save it now.
     if (pendingName) {
@@ -263,9 +270,9 @@ async function load() {
     }
     // The account already had a schedule (another device made it): this device's own pages are the user's call.
     const left = await countLocalLeft();
-    set({ left, askLeft: left > 0 && !localStorage.getItem(ASKED) });
+    set({ left, askLeft: left > 0 && !localStorage.getItem(ASKED), welcome: !!localStorage.getItem(WELCOME) });
   } catch (e) {
-    set({ status: "ready", userId: user.id, email, error: errText(e) });
+    set({ status: "ready", userId: user.id, email, error: errText(e), left: state.left ?? 0 });
   }
 }
 
@@ -313,7 +320,13 @@ export async function leaveLocal(): Promise<void> {
   set({ left: 0, askLeft: false });
 }
 
-/** The account sheet that opened by itself was closed. */
+/** The name was looked at (or changed). */
+export function endWelcome() {
+  localStorage.removeItem(WELCOME);
+  set({ welcome: false });
+}
+
+/** The question about `left`, or the account sheet that opened by itself, was closed. */
 export function closeAsk() {
   if (state.askLeft) localStorage.setItem(ASKED, "1");
   if (state.askLeft || state.loginFailed) set({ askLeft: false, loginFailed: false, error: undefined });
@@ -381,6 +394,7 @@ function pendingInvite(): string | null {
 export async function acceptInvite(token: string): Promise<string> {
   const { calendarId } = await api<{ calendarId: string }>(`/invites/${encodeURIComponent(token)}/accept`, { body: {} });
   localStorage.setItem(ACTIVE, calendarId);
+  if (!account().calendars.some((c) => c.id === calendarId)) localStorage.setItem(WELCOME, "1");
   await refreshAccount();
   return calendarId;
 }
