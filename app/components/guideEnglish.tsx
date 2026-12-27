@@ -227,6 +227,9 @@ export function englishChapters({
           below.
         </>,
         <>
+          Signed in, you have <b>🔒 My calendar</b>, which only you can see, and one to share.
+        </>,
+        <>
           For other people, like work, press <b>+ New group</b> in Account &amp; sharing. Switch groups with the name below the
           calendar. You can delete a group you made, and leave one you were invited to.
         </>,

@@ -56,9 +56,10 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
     setAskName("invite");
   };
 
-  // Which group people are invited to: the open one, until another is picked here.
+  // Which group people are invited to: the open one (never the private calendar), until another is picked here.
   const [picked, setPicked] = useState<string | null>(null);
-  const inviteTo = acct.calendars.find((c) => c.id === picked) ?? acct.calendars.find((c) => c.id === acct.calendarId);
+  const groups = acct.calendars.filter((c) => c.kind !== "private");
+  const inviteTo = groups.find((c) => c.id === picked) ?? groups.find((c) => c.id === acct.calendarId) ?? groups[0];
   // A link belongs to one group: inviting to another one needs a new link.
   const link = made && made.cal === inviteTo?.id ? made.url : null;
   const getLink = async () => {
@@ -205,7 +206,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
                   setInvited(null);
                 }}
               >
-                {c.name} · {L(`${c.members.length}명`, `${c.members.length}`)}
+                {c.kind === "private" ? `🔒 ${c.name}` : `${c.name} · ${L(`${c.members.length}명`, `${c.members.length}`)}`}
               </button>
             ))}
             <button type="button" className={css.calNew} disabled={busy} onClick={() => (acct.canMake === false ? setFull(true) : setSchedule("new"))}>
@@ -219,7 +220,14 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           )}
         </section>
 
-        {cal && (
+        {cal?.kind === "private" && (
+          <section className={css.section}>
+            <h3>🔒 {cal.name}</h3>
+            <p className={picker.subtitle}>{L("나만 볼 수 있어요. 초대한 사람에게도 보이지 않아요.", "Only you can see this one, not the people you invite.")}</p>
+          </section>
+        )}
+
+        {cal && cal.kind !== "private" && (
           <section className={css.section}>
             <div className={css.pushRow}>
               <h3>{cal.name} · {L("함께 쓰는 사람", "People")}</h3>
@@ -269,77 +277,79 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           </section>
         )}
 
-        <section className={css.section}>
-          <h3>{inviteTo && acct.calendars.length > 1 ? L(`‘${inviteTo.name}’에 초대하기`, `Invite to “${inviteTo.name}”`) : L("초대하기", "Invite")}</h3>
-          <p className={picker.subtitle}>{L("이 그룹만 함께 써요. 초대 링크는 14일 동안 쓸 수 있어요.", "They join this group only. The link works for 14 days.")}</p>
-          {acct.calendars.length > 1 && (
-            <div className={css.calendars} role="group" aria-label={L("초대할 그룹", "Group to invite to")}>
-              {acct.calendars.map((c) => (
+        {inviteTo && (
+          <section className={css.section}>
+            <h3>{acct.calendars.length > 1 ? L(`‘${inviteTo.name}’에 초대하기`, `Invite to “${inviteTo.name}”`) : L("초대하기", "Invite")}</h3>
+            <p className={picker.subtitle}>{L("이 그룹만 함께 써요. 초대 링크는 14일 동안 쓸 수 있어요.", "They join this group only. The link works for 14 days.")}</p>
+            {groups.length > 1 && (
+              <div className={css.calendars} role="group" aria-label={L("초대할 그룹", "Group to invite to")}>
+                {groups.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-pressed={c.id === inviteTo?.id}
+                    className={c.id === inviteTo?.id ? css.calOn : ""}
+                    disabled={busy}
+                    onClick={() => {
+                      setPicked(c.id);
+                      setInvited(null);
+                      setCopied(false);
+                    }}
+                  >
+                    {c.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button type="button" className={css.kakaoInvite} disabled={busy || !cal} onClick={() => named(kakaoInvite)}>
+              {/* a speech bubble */}
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M12 3.5c-5.2 0-9.4 3.3-9.4 7.4 0 2.6 1.7 4.9 4.3 6.2l-.9 3.3c-.1.3.3.6.6.4l3.9-2.6c.5.1 1 .1 1.5.1 5.2 0 9.4-3.3 9.4-7.4S17.2 3.5 12 3.5Z" />
+              </svg>
+              {L("카카오톡으로 초대하기", "Invite with KakaoTalk")}
+            </button>
+            {(invited === "copied" || invited === "again") && (
+              <p className={css.invited} role="status">
+                {invited === "copied"
+                  ? L("초대 메시지를 복사했어요. 카카오톡 대화방에 붙여넣어 보내세요.", "The invitation is copied. Paste it into a KakaoTalk chat.")
+                  : L("초대 링크가 준비됐어요. 버튼을 한 번 더 눌러 주세요.", "The invitation is ready. Please press the button once more.")}
+              </p>
+            )}
+            {link ? (
+              <div className={css.linkBox}>
+                <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label={L("초대 링크", "Invitation link")} />
                 <button
-                  key={c.id}
                   type="button"
-                  aria-pressed={c.id === inviteTo?.id}
-                  className={c.id === inviteTo?.id ? css.calOn : ""}
-                  disabled={busy}
-                  onClick={() => {
-                    setPicked(c.id);
-                    setInvited(null);
-                    setCopied(false);
+                  onClick={async () => {
+                    await navigator.clipboard?.writeText(link);
+                    setCopied(true);
                   }}
                 >
-                  {c.name}
+                  {copied ? L("복사됨", "Copied") : L("복사", "Copy")}
                 </button>
-              ))}
-            </div>
-          )}
-          <button type="button" className={css.kakaoInvite} disabled={busy || !cal} onClick={() => named(kakaoInvite)}>
-            {/* a speech bubble */}
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <path d="M12 3.5c-5.2 0-9.4 3.3-9.4 7.4 0 2.6 1.7 4.9 4.3 6.2l-.9 3.3c-.1.3.3.6.6.4l3.9-2.6c.5.1 1 .1 1.5.1 5.2 0 9.4-3.3 9.4-7.4S17.2 3.5 12 3.5Z" />
-            </svg>
-            {L("카카오톡으로 초대하기", "Invite with KakaoTalk")}
-          </button>
-          {(invited === "copied" || invited === "again") && (
-            <p className={css.invited} role="status">
-              {invited === "copied"
-                ? L("초대 메시지를 복사했어요. 카카오톡 대화방에 붙여넣어 보내세요.", "The invitation is copied. Paste it into a KakaoTalk chat.")
-                : L("초대 링크가 준비됐어요. 버튼을 한 번 더 눌러 주세요.", "The invitation is ready. Please press the button once more.")}
-            </p>
-          )}
-          {link ? (
-            <div className={css.linkBox}>
-              <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label={L("초대 링크", "Invitation link")} />
+                {typeof navigator !== "undefined" && "share" in navigator && (
+                  <button type="button" onClick={() => {
+                      void navigator.share({ title: L("whatev 초대", "whatev invitation"), url: link }).catch(() => {});
+                    }}>
+                    {L("공유", "Share")}
+                  </button>
+                )}
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={async () => {
-                  await navigator.clipboard?.writeText(link);
-                  setCopied(true);
-                }}
+                className={css.linkOnly}
+                disabled={busy || !cal}
+                onClick={() => named(makeLink)}
               >
-                {copied ? L("복사됨", "Copied") : L("복사", "Copy")}
+                {L("링크만 만들기", "Just make a link")}
               </button>
-              {typeof navigator !== "undefined" && "share" in navigator && (
-                <button type="button" onClick={() => {
-                    void navigator.share({ title: L("whatev 초대", "whatev invitation"), url: link }).catch(() => {});
-                  }}>
-                  {L("공유", "Share")}
-                </button>
-              )}
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={css.linkOnly}
-              disabled={busy || !cal}
-              onClick={() => named(makeLink)}
-            >
-              {L("링크만 만들기", "Just make a link")}
-            </button>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
-        {/* the only one stays: there is always one to write in */}
-        {cal && acct.calendars.length > 1 && (
+        {/* the private one stays: there is always one to write in */}
+        {cal && cal.kind !== "private" && acct.calendars.length > 1 && (
           <button type="button" className={css.removeGroup} disabled={busy} onClick={() => setRemoving(true)}>
             {cal.owner === acct.userId ? L(`‘${cal.name}’ 그룹 삭제`, `Delete “${cal.name}”`) : L(`‘${cal.name}’ 그룹 나가기`, `Leave “${cal.name}”`)}
           </button>

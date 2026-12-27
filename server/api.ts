@@ -96,7 +96,7 @@ app.get("/api/me", async (c) => {
     db.prepare("select name from profiles where id = ?").bind(user.id),
     db
       .prepare(
-        "select c.id, c.name, c.owner from calendars c join members m on m.calendar_id = c.id where m.user_id = ? order by m.joined_at",
+        "select c.id, c.name, c.owner, c.kind from calendars c join members m on m.calendar_id = c.id where m.user_id = ? order by m.joined_at, c.kind",
       )
       .bind(user.id),
     db
@@ -114,11 +114,12 @@ app.get("/api/me", async (c) => {
       id: cal.id,
       name: cal.name,
       owner: cal.owner,
+      kind: cal.kind,
       members: members.results
         .filter((m) => m.calendar_id === cal.id)
         .map((m) => ({ userId: m.user_id, color: m.color, name: (m.name as string | null) ?? "?" })),
     })),
-    canMake: cals.results.filter((cal) => cal.owner === user.id).length < limitOf(c.env),
+    canMake: cals.results.filter((cal) => cal.owner === user.id && cal.kind === "shared").length < limitOf(c.env),
     providers,
     kakaoJs: c.env.KAKAO_JS_KEY || undefined,
     pushKey: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : undefined,
@@ -145,26 +146,40 @@ const limitOf = (env: Env) => Math.min(MOST, Number(env.FREE_SCHEDULES) || MOST)
 const calName = (name: unknown) => String(name ?? "").trim().slice(0, 40);
 
 /**
- * Make a schedule and join it as its first member.
- * With `ifNone`, only when this person has no schedule yet (so signing in on two
- * devices at once still makes just one).
+ * Make a schedule to share and join it as its first member.
+ * With `ifNone`, what everyone starts with instead: one calendar only they can see and one
+ * to share. Makes only what's missing (so signing in on two devices at once still makes one
+ * of each, and someone who already has a shared one just gets the private one).
+ * `joining`: they came by an invitation, which brings its own shared one.
+ * `id` is then the private one if this person had none at all, i.e. a new account.
  */
 app.post("/api/calendars", signedIn, async (c) => {
-  const { name, ifNone } = await body<{ name?: string; ifNone?: boolean }>(c);
+  const { name, ifNone, privateName, joining } = await body<{ name?: string; ifNone?: boolean; privateName?: string; joining?: boolean }>(c);
   const me = c.get("userId");
   const id = crypto.randomUUID();
-  const guard = ifNone
-    ? "where not exists (select 1 from members where user_id = ?2)"
-    : `where (select count(*) from calendars where owner = ?2) < ${limitOf(c.env)}`;
   const db = c.env.DB;
-  const [made] = await db.batch([
-    db.prepare(`insert into calendars (id, name, owner) select ?1, ?3, ?2 ${guard}`).bind(id, me, calName(name) || "우리 스케줄"),
+  const make = (cal: string, called: string, kind: "private" | "shared", guard: string) => [
+    db.prepare(`insert into calendars (id, name, owner, kind) select ?1, ?3, ?2, ?4 where ${guard}`).bind(cal, me, called, kind),
     db
       .prepare("insert into members (calendar_id, user_id, color) select ?1, ?2, 0 where exists (select 1 from calendars where id = ?1)")
-      .bind(id, me),
-  ]);
-  if (!ifNone && !made.meta.changes) throw new HttpError(403, "group limit");
-  return c.json({ id: made.meta.changes ? id : null });
+      .bind(cal, me),
+  ];
+  const sharedName = calName(name) || "우리 스케줄";
+  if (ifNone) {
+    const none = "not exists (select 1 from members m join calendars k on k.id = m.calendar_id where m.user_id = ?2 and k.kind = ?4)";
+    // A batch is one transaction: two devices can't both find nothing there.
+    const [had] = await db.batch<{ n: number }>([
+      db.prepare("select count(*) as n from members where user_id = ?").bind(me),
+      ...make(id, calName(privateName) || "나만의 캘린더", "private", none),
+      ...(joining ? [] : make(crypto.randomUUID(), sharedName, "shared", none)),
+    ]);
+    return c.json({ id: had.results[0].n === 0 ? id : null });
+  }
+  const [made] = await db.batch(
+    make(id, sharedName, "shared", `(select count(*) from calendars where owner = ?2 and kind = 'shared') < ${limitOf(c.env)}`),
+  );
+  if (!made.meta.changes) throw new HttpError(403, "group limit");
+  return c.json({ id });
 });
 
 /** Its name: for whoever made it to change. */
@@ -184,10 +199,17 @@ async function mustHaveAnother(c: C, cal: string) {
   if (!other) throw new HttpError(400, "this is your only group");
 }
 
+/** The private calendar stays, and stays private. */
+async function mustBeShared(c: C, cal: string) {
+  const row = await c.env.DB.prepare("select kind from calendars where id = ?").bind(cal).first<{ kind: string }>();
+  if (row?.kind !== "shared") throw new HttpError(403, "not possible with a private calendar");
+}
+
 /** Take a schedule away, with everything in it, for everyone: only for whoever made it. */
 app.delete("/api/calendars/:cal", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
+  await mustBeShared(c, cal);
   await mustHaveAnother(c, cal);
   // (all its rows in other tables go along: on delete cascade)
   const res = await c.env.DB.prepare("delete from calendars where id = ? and owner = ?").bind(cal, c.get("userId")).run();
@@ -262,6 +284,7 @@ app.delete("/api/push", signedIn, async (c) => {
 app.post("/api/calendars/:cal/invites", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
+  await mustBeShared(c, cal);
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   const token = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
   const expires = new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString();

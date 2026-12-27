@@ -17,6 +17,8 @@ export interface SharedCalendar {
   id: string;
   name: string;
   owner: string;
+  /** "private": only its owner ever sees it, and nobody can be invited (missing: not asked the server yet) */
+  kind?: "private" | "shared";
   members: Member[];
 }
 
@@ -241,18 +243,20 @@ async function load() {
     }
 
     let calendars = me.calendars ?? [];
-    let first = false;
+    // A new account's private calendar, which takes in what was written on this device.
+    let fresh: string | null = null;
     let canMake = me.canMake;
-    if (calendars.length === 0) {
-      // Only makes one if this account still has none (another device may have just made it).
-      const made = await api<{ id: string | null }>("/calendars", { body: { name: L("우리 스케줄", "Our schedule"), ifNone: true } });
-      first = !!made.id;
+    if (!calendars.some((c) => c.kind === "private")) {
+      // Opened from an invitation: that brings the shared one, no need for an empty one besides.
+      fresh = await makeStarters(window.location.pathname.startsWith("/invite/"));
       ({ calendars = [], canMake } = await api<MeResponse>("/me"));
     } else if (localName && !me.name) {
       calendars = (await api<MeResponse>("/me")).calendars ?? calendars; // shows the name just saved
     }
     if (calendars.length === 0) throw new Error(L("스케줄을 만들지 못했어요", "Couldn't make a schedule"));
     const saved = localStorage.getItem(ACTIVE);
+    // Never picked one: the oldest. That's the private one for new accounts, and for people
+    // from before private calendars the shared one they've been writing in.
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
     set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, canMake, error: undefined, loginFailed: false });
     if (!localStorage.getItem(LAST)?.includes(user.id)) localStorage.setItem(WELCOME, "1");
@@ -264,8 +268,8 @@ async function load() {
       await saveProfileName(n);
     }
     const { uploadLocalData, countLocalLeft } = await import("./remote");
-    if (first) {
-      await uploadLocalData(calendarId, user.id, localStorage.getItem(LOCAL_ME));
+    if (fresh) {
+      await uploadLocalData(fresh, user.id, localStorage.getItem(LOCAL_ME));
       set({}); // pages reload their data
     }
     // The account already had a schedule (another device made it): this device's own pages are the user's call.
@@ -274,6 +278,14 @@ async function load() {
   } catch (e) {
     set({ status: "ready", userId: user.id, email, error: errText(e), left: state.left ?? 0 });
   }
+}
+
+/** One calendar only for me and one to share: the server makes what's missing. The private one's id, for a new account. */
+async function makeStarters(joining: boolean): Promise<string | null> {
+  const { id } = await api<{ id: string | null }>("/calendars", {
+    body: { ifNone: true, joining, name: L("우리 스케줄", "Our schedule"), privateName: L("나만의 캘린더", "My calendar") },
+  });
+  return id;
 }
 
 export function switchCalendar(id: string) {
@@ -392,7 +404,14 @@ function pendingInvite(): string | null {
 }
 
 export async function acceptInvite(token: string): Promise<string> {
-  const { calendarId } = await api<{ calendarId: string }>(`/invites/${encodeURIComponent(token)}/accept`, { body: {} });
+  let calendarId: string;
+  try {
+    ({ calendarId } = await api<{ calendarId: string }>(`/invites/${encodeURIComponent(token)}/accept`, { body: {} }));
+  } catch (e) {
+    // It brought no shared calendar after all: a new account gets its own.
+    if (account().calendars.every((c) => c.kind === "private")) await makeStarters(false).then(refreshAccount, () => {});
+    throw e;
+  }
   localStorage.setItem(ACTIVE, calendarId);
   if (!account().calendars.some((c) => c.id === calendarId)) localStorage.setItem(WELCOME, "1");
   await refreshAccount();

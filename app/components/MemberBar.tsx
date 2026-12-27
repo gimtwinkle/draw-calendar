@@ -25,7 +25,7 @@ export default function MemberBar({ who }: { who: string | null }) {
         >
           {acct.calendars.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name}
+              {c.kind === "private" ? `🔒 ${c.name}` : c.name}
             </option>
           ))}
         </select>
