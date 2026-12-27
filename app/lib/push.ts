@@ -21,6 +21,12 @@ const KEY = "draw-calendar:push";
 /** the offer on the month page was answered */
 const ASKED = "draw-calendar:push-asked";
 
+/**
+ * Browsers inside other apps (KakaoTalk on iPhone) have no service workers. Asked for by name: the build's minifier takes
+ * `navigator.serviceWorker` to be always there and drops the check for it, and the month page crashed.
+ */
+const workers = () => Reflect.get(navigator, "serviceWorker") as ServiceWorkerContainer | undefined;
+
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((l) => l());
 
@@ -94,7 +100,7 @@ export async function turnOnPush(serverKey: string, userId: string): Promise<voi
 /** Also before signing out: this device must not get the account's news any more. */
 export async function turnOffPush(): Promise<void> {
   if (!chosen()) return;
-  const sw = await navigator.serviceWorker?.getRegistration("/");
+  const sw = await workers()?.getRegistration("/");
   const sub = await sw?.pushManager.getSubscription();
   if (sub) {
     await api("/push", { method: "DELETE", body: { endpoint: sub.endpoint } }).catch(() => {});
@@ -115,7 +121,7 @@ export function keepPush(serverKey: string, userId: string) {
 
 /** A notification was tapped while a page is open: the page goes there. */
 export function followPushes(): () => void {
-  const sw = navigator.serviceWorker;
+  const sw = workers();
   if (!sw) return () => {};
   const go = (e: MessageEvent) => {
     const to = (e.data as { open?: unknown } | null)?.open;
