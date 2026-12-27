@@ -60,6 +60,8 @@ const ACTIVE = "draw-calendar:calendar";
 const ASKED = "draw-calendar:left-asked";
 /** the account as it was last, to start with while the server is asked again (the cookie is what lets anyone in) */
 const LAST = "draw-calendar:last-account";
+/** the invitation being answered, to come back to if signing in loses its way */
+const INVITE = "draw-calendar:invite";
 
 let state: AccountState = { status: "loading", calendars: [] };
 const SERVER: AccountState = { status: "off", calendars: [] };
@@ -141,6 +143,12 @@ function start() {
     localStorage.setItem(ACTIVE, about);
     url.searchParams.delete("cal");
     window.history.replaceState(window.history.state, "", url);
+  }
+  const invite = failed && url.pathname === "/" ? pendingInvite() : null;
+  if (invite) {
+    // This may only have been a second visit to the return address, already signed in: the invitation page finds out.
+    window.location.replace(`/invite/${encodeURIComponent(invite)}?error=${encodeURIComponent(failed!)}`);
+    return;
   }
   if (failed) {
     ["error", "error_description"].forEach((p) => url.searchParams.delete(p));
@@ -240,7 +248,7 @@ async function load() {
     if (calendars.length === 0) throw new Error(L("스케줄을 만들지 못했어요", "Couldn't make a schedule"));
     const saved = localStorage.getItem(ACTIVE);
     const calendarId = calendars.find((c) => c.id === saved)?.id ?? calendars[0].id;
-    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, canMake, error: undefined });
+    set({ status: "ready", userId: user.id, email, calendars, calendarId, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, canMake, error: undefined, loginFailed: false });
     localStorage.setItem(LAST, JSON.stringify({ userId: user.id, email, calendars, providers: me.providers, kakaoJs: me.kakaoJs, pushKey: me.pushKey, canMake }));
     // A name chosen while all this was loading: save it now.
     if (pendingName) {
@@ -346,12 +354,28 @@ export async function saveProfileName(name: string) {
 
 // ---------- invites ----------
 
-export async function createInviteLink(): Promise<string> {
-  const s = account();
-  const cal = activeCalendar();
-  if (!cal || !s.userId) throw new Error(L("로그인이 필요해요", "Please sign in"));
-  const { token } = await api<{ token: string }>(`/calendars/${cal.id}/invites`, { body: {} });
+/** A link that lets people into this one group. */
+export async function createInviteLink(calendarId: string): Promise<string> {
+  const { token } = await api<{ token: string }>(`/calendars/${calendarId}/invites`, { body: {} });
   return `${window.location.origin}/invite/${token}`;
+}
+
+export function rememberInvite(token: string) {
+  localStorage.setItem(INVITE, JSON.stringify({ token, at: Date.now() }));
+}
+
+export function forgetInvite() {
+  localStorage.removeItem(INVITE);
+}
+
+/** (only for as long as signing in may take) */
+function pendingInvite(): string | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(INVITE) ?? "null") as { token: string; at: number } | null;
+    return p && Date.now() - p.at < 60 * 60 * 1000 ? p.token : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function acceptInvite(token: string): Promise<string> {

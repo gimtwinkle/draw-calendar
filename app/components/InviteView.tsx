@@ -2,10 +2,11 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { acceptInvite, errText, useAccount } from "../lib/account";
+import { acceptInvite, errText, forgetInvite, rememberInvite, useAccount } from "../lib/account";
 import AccountSheet from "./AccountSheet";
 import NameSetup from "./NameSetup";
 import { L } from "../lib/lang";
+import { useVisibleArea } from "../lib/viewport";
 import css from "./NameSetup.module.css";
 
 /** /invite/<token>: sign in (if needed), join the schedule, then open it. */
@@ -15,12 +16,22 @@ export default function InviteView() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
+  useVisibleArea(); // typing a name must not leave the sheet pushed up
+
+  useEffect(() => rememberInvite(token), [token]);
+
   useEffect(() => {
     if (acct.status !== "ready" || !acct.userId) return;
     let alive = true;
     acceptInvite(token)
-      .then(() => alive && router.replace("/"))
-      .catch((e) => alive && setError(errText(e)));
+      .then(() => {
+        forgetInvite();
+        if (alive) router.replace("/");
+      })
+      .catch((e) => {
+        forgetInvite();
+        if (alive) setError(errText(e));
+      });
     return () => {
       alive = false;
     };

@@ -57,12 +57,16 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
     setAskName("invite");
   };
 
-  // A link belongs to one schedule: switching to another one needs a new link.
-  const link = made && made.cal === acct.calendarId ? made.url : null;
+  // Which group people are invited to: the open one, until another is picked here.
+  const [picked, setPicked] = useState<string | null>(null);
+  const inviteTo = acct.calendars.find((c) => c.id === picked) ?? acct.calendars.find((c) => c.id === acct.calendarId);
+  // A link belongs to one group: inviting to another one needs a new link.
+  const link = made && made.cal === inviteTo?.id ? made.url : null;
   const getLink = async () => {
     if (link) return link;
-    const url = await createInviteLink();
-    setMade({ cal: acct.calendarId!, url });
+    if (!inviteTo) throw new Error(L("로그인이 필요해요", "Please sign in"));
+    const url = await createInviteLink(inviteTo.id);
+    setMade({ cal: inviteTo.id, url });
     setCopied(false);
     return url;
   };
@@ -70,7 +74,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
   const kakaoInvite = () =>
     run(async () => {
       setInvited(null);
-      setInvited(await inviteByKakao(await getLink(), myName() || L("친구", "A friend"), acct.kakaoJs));
+      setInvited(await inviteByKakao(await getLink(), myName() || L("친구", "A friend"), inviteTo?.name ?? "", acct.kakaoJs));
     });
   const kakaoJs = acct.status === "ready" ? acct.kakaoJs : undefined;
   useEffect(() => {
@@ -158,7 +162,7 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
               ))}
           </div>
           {inApp && (
-            <p className={picker.subtitle}>{L("Google로 로그인하려면 메뉴에서 ‘다른 브라우저로 열기’를 눌러 Safari나 Chrome으로 열어 주세요.", "To sign in with Google, choose “Open in another browser” from the menu and use Safari or Chrome.")}</p>
+            <p className={css.inAppNote}>{L("Google로 로그인하려면 메뉴에서 ‘다른 브라우저로 열기’를 눌러 Safari나 Chrome으로 열어 주세요.", "To sign in with Google, choose “Open in another browser” from the menu and use Safari or Chrome.")}</p>
           )}
         </>
       );
@@ -223,7 +227,11 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
                 key={c.id}
                 type="button"
                 className={c.id === acct.calendarId ? css.calOn : ""}
-                onClick={() => switchCalendar(c.id)}
+                onClick={() => {
+                  switchCalendar(c.id);
+                  setPicked(null);
+                  setInvited(null);
+                }}
               >
                 {c.name} · {L(`${c.members.length}명`, `${c.members.length}`)}
               </button>
@@ -288,8 +296,28 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
         )}
 
         <section className={css.section}>
-          <h3>{cal && acct.calendars.length > 1 ? L(`‘${cal.name}’에 초대하기`, `Invite to “${cal.name}”`) : L("초대하기", "Invite")}</h3>
-          <p className={picker.subtitle}>{L("초대를 받은 사람이 로그인하면 이 스케줄을 같이 쓸 수 있어요. 초대 링크는 14일 동안 쓸 수 있어요.", "Anyone you invite can write on this schedule once they sign in. An invitation link works for 14 days.")}</p>
+          <h3>{inviteTo && acct.calendars.length > 1 ? L(`‘${inviteTo.name}’에 초대하기`, `Invite to “${inviteTo.name}”`) : L("초대하기", "Invite")}</h3>
+          <p className={picker.subtitle}>{L("초대를 받은 사람이 로그인하면 이 그룹만 같이 쓸 수 있어요. 내 다른 그룹은 보이지 않아요. 초대 링크는 14일 동안 쓸 수 있어요.", "Anyone you invite can write in this group once they sign in. They don't see your other groups. An invitation link works for 14 days.")}</p>
+          {acct.calendars.length > 1 && (
+            <div className={css.calendars} role="group" aria-label={L("초대할 그룹", "Group to invite to")}>
+              {acct.calendars.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={c.id === inviteTo?.id}
+                  className={c.id === inviteTo?.id ? css.calOn : ""}
+                  disabled={busy}
+                  onClick={() => {
+                    setPicked(c.id);
+                    setInvited(null);
+                    setCopied(false);
+                  }}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
           <button type="button" className={css.kakaoInvite} disabled={busy || !cal} onClick={() => named(kakaoInvite)}>
             {/* a speech bubble */}
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
