@@ -23,7 +23,7 @@
 }
 
 /* older themes keep their original neutrals (equal weight to :root, so each theme can still override) */
-:root:where([data-theme]:not([data-theme="paper"])) {
+:root:where([data-theme]:not([data-theme="paper"], [data-theme^="forest"])) {
   --ink: #1b1b1f;
   --muted: #8a8d96;
   --line: #d9d6cf;
@@ -38,6 +38,19 @@
   box-sizing: border-box;
   padding: 0;
   margin: 0;
+}
+
+/* Room kept free at the top of every page. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+/* Installed on an iPad, the system fades the top of the page under the status bar, further down than
+   the inset it reports. */
+@media (display-mode: standalone) and (any-pointer: coarse) and (min-width: 700px) {
+  :root {
+    --safe-top: calc(env(safe-area-inset-top, 0px) + 20px);
+  }
 }
 
 html,
@@ -101,19 +114,86 @@ html[data-theme="sky"] {
   --accent-soft: #dde9fb;
 }
 
-/* 연말: blush paper, cocoa ink, holly red; Saturdays turn pine green.
-   The month page adds a snowy village on top (YearEndDecor). */
-html[data-theme="yearend"] {
-  --paper: #f7efec;
-  --surface: #fffaf7;
-  --ink: #3a2622;
-  --muted: #9c8a85;
-  --line: #ecdcd6;
-  --line-soft: #f3e8e3;
-  --blue: #2e7d4f;
-  --accent: #c8102e;
-  --accent-soft: #fbe1e2;
-  --highlight: #ffe08a;
-  --gold: #d4af37;
-  --pine: #2e5e45;
+/* 날짜숲: warm brown ink and pink, in the woods of 에부 (cherry blossoms) or 와리 (green). The drawings are in
+   ForestDecor and Characters; a day's page only takes the colors. */
+html[data-theme^="forest"] {
+  --ink: #3d2a20;
+  --muted: #7d6457;
+  --line: #ecdccf;
+  --line-soft: #f7ebe1;
+  --surface: #fff;
+  --accent: #ee8f8c;
+  --accent-soft: #ffd9d6;
+  --accent-text: #bd4c4a;
+  --red: #dc4b4a;
+  --blue: #3f66cf;
+  /* one unit of the drawings (a 1199-wide picture), and the room the woods take below */
+  --u: 0.325px;
+  --woods: calc(44px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 700px) {
+  html[data-theme^="forest"] {
+    --u: 0.5px;
+    --woods: 58px;
+  }
+}
+
+html[data-theme="forest-ebu"] {
+  --paper: #fdf2e8;
+  --pill: #fbe9df;
+  --edge: #e3c3ae;
+  --away: #fae6da;
+}
+
+html[data-theme="forest-wari"] {
+  --paper: #f6f6e3;
+  --pill: #fffaf0;
+  --edge: #b7c57e;
+  --away: #e9efc9;
+}
+
+/* the drawings lie behind the page but over its color */
+html[data-theme^="forest"] body:has([data-patterned]) {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+html[data-theme="forest-wari"] body:has([data-patterned]) {
+  background: linear-gradient(#e6eee2, #eaf0cc 90px, #dfe9b0 55%, #d8e5a0);
+}
+
+/* While a period or a run of days is dragged (lib/rangeDrag.ts), no text gets selected anywhere. */
+html[data-dragging] body,
+html[data-dragging] body * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* iPhone and iPad (iOS 26 on) blur the top of a page under the status bar, unless something solid is fixed there:
+   opaque, as wide as the screen, more than 10px tall and without backdrop-filter (WebKit's
+   LocalFrameView::fixedContainerEdges, which looks 4px below the top). So here is a strip of the page's own color,
+   mostly past the edge. Only iOS knows -webkit-touch-callout. */
+.top-edge {
+  display: none;
+}
+
+@supports (-webkit-touch-callout: none) {
+  .top-edge {
+    display: block;
+    position: fixed;
+    z-index: 5;
+    top: -6px;
+    left: 0;
+    right: 0;
+    height: calc(12px + env(safe-area-inset-top, 0px));
+    background: var(--paper);
+    pointer-events: none;
+  }
+
+  html[data-theme="forest-wari"] body:has([data-patterned]) .top-edge {
+    background: #e6eee2; /* where the page's gradient starts */
+  }
 }

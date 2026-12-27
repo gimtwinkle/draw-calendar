@@ -70,9 +70,15 @@
 }
 
 .preview span {
-  background: #fffdf8;
+  background: #fff;
   border-radius: 3px;
-  border-top: 3px solid;
+}
+
+/* a character's theme shows the face instead of the little grid */
+.face {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 52px;
 }
 
 .designText {
@@ -91,11 +97,6 @@
 .designText .free {
   color: var(--accent-text);
   font-weight: 700;
-}
-
-.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
 }
 
 .color:disabled,
@@ -169,4 +170,63 @@
 .miniWeek span:first-child,
 .miniWeek span:last-child {
   opacity: 0.5;
+}
+
+/* 한국어 / English */
+.langs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lang {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 52px;
+  padding: 0 12px 0 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.letter {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  fill: none;
+  stroke: var(--accent-text);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* what is chosen; last, so it wins over each kind's own border and background */
+.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.on .letter {
+  background: var(--surface);
+  color: var(--accent-text);
 }

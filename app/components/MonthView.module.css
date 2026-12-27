@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+  padding: calc(8px + var(--safe-top)) max(8px, env(safe-area-inset-right))
     calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   max-width: 1200px;
   margin: 0 auto;
@@ -597,115 +597,30 @@
     margin-left: 0;
   }
 
-  /* one line per entry, as much as the cell's width shows */
+  /* about as big as the day number, wrapping anywhere to fill the cell (CellWords cuts it between lines) */
+  .keywords {
+    flex-shrink: 0;
+    font-size: 12px;
+    line-height: 15px;
+    letter-spacing: -0.03em;
+  }
   .keywords li {
+    white-space: normal;
+    word-break: normal; /* Korean breaks anywhere, English between words */
+    overflow-wrap: anywhere;
     text-overflow: clip;
   }
-}
-
-/* ---------- 연말 theme: the days as cards hanging on rings, under a snowy village ---------- */
-.xmas {
-  position: relative;
-  isolation: isolate;
-}
-
-.xmas .title {
-  color: var(--ink);
-}
-
-/* room for the village: the weekdays sit on the snowy hill, the title clears the pines */
-.xmas .header {
-  padding-left: 40px;
-  padding-bottom: 48px;
-}
-
-@media (min-width: 700px) {
-  .xmas .header {
-    padding-left: 84px;
-    padding-right: 56px;
+  .keywords li + li {
+    margin-top: 2px;
   }
-}
-
-.xmas .account,
-.xmas .help,
-.xmas .iconBtn {
-  background: rgba(255, 250, 247, 0.92);
-  border-radius: 50%;
-}
-
-.xmas .today {
-  background: rgba(255, 250, 247, 0.92);
-  border-color: transparent;
-  box-shadow: 0 2px 10px rgba(120, 60, 60, 0.12);
-}
-
-.xmas .weekdays {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
-  padding: 4px 0 8px;
-}
-
-.xmas .grid {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  overflow: visible;
-  gap: 7px 6px;
-  padding-top: 5px;
-}
-
-.xmas .cell {
-  border: 0;
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow:
-    0 0 0 1px rgba(214, 190, 182, 0.35),
-    0 3px 8px rgba(120, 70, 60, 0.08);
-  overflow: visible;
-  padding-top: 5px;
-}
-
-/* the ring each card hangs from */
-.xmas .cell::before {
-  content: "";
-  position: absolute;
-  top: -5px;
-  left: 50%;
-  width: 7px;
-  height: 7px;
-  margin-left: -5px;
-  border: 2px solid #d8c4bb;
-  border-radius: 50%;
-  background: var(--paper);
-}
-
-.xmas .cell:active {
-  background: var(--accent-soft);
-}
-
-.xmas .outside {
-  background: rgba(255, 250, 247, 0.5);
-  box-shadow: 0 0 0 1px rgba(214, 190, 182, 0.2);
-}
-
-.xmas .holidayCell {
-  background: #fde6e4;
-  box-shadow:
-    0 0 0 1px #f4c9c6,
-    0 3px 8px rgba(200, 16, 46, 0.08);
-}
-
-.xmas .christmas::before {
-  display: none; /* the bow hangs it instead */
-}
-
-.xmas .isToday .num {
-  background: var(--accent);
-}
-
-.xmas .keywords {
-  position: relative;
+  :global(html[data-size="large"]) .keywords {
+    font-size: 15px;
+    line-height: 18px;
+  }
+  :global(html[data-size="xlarge"]) .keywords {
+    font-size: 17px;
+    line-height: 20px;
+  }
 }
 
 /* the ⋯ menu on phones */
@@ -717,7 +632,7 @@
 
 .menu {
   position: absolute;
-  top: calc(52px + env(safe-area-inset-top));
+  top: calc(52px + var(--safe-top));
   right: max(10px, env(safe-area-inset-right));
   min-width: 180px;
   background: var(--surface);
@@ -784,6 +699,14 @@
   -webkit-touch-callout: none; /* holding a day picks days, no link preview */
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* holding or dragging never selects text here */
+.bar,
+.bar * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* the days being dragged across */
@@ -874,6 +797,19 @@
   right: 3px;
 }
 
+/* fingers: easier to see where to grab */
+@media (pointer: coarse) {
+  .gripStart + .barTitle {
+    padding-left: 5px; /* the title starts after the handle */
+  }
+  .grip::after {
+    width: 3px;
+    height: 9px;
+    margin-top: -4.5px;
+    background: rgba(54, 48, 45, 0.42);
+  }
+}
+
 /* carried on from the row above / on into the row below: open on that side */
 .barFromBefore {
   margin-left: 0;
@@ -920,12 +856,77 @@
   }
 }
 
+.clearMonth {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clearMonth:active {
+  background: var(--line-soft);
+}
+
+.clearMonth svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* just cleared: a way back, for a while */
+.undo {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 18px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 14px;
+  white-space: nowrap;
+  box-shadow: 0 10px 30px rgba(60, 40, 30, 0.25);
+}
+
+.undo button {
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 /* a day's mark, in its bottom-right corner */
-.shift {
+.shifts {
   position: absolute;
   right: 3px;
   bottom: 3px;
   z-index: 1;
+  max-width: calc(100% - 6px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.shift {
   min-width: 16px;
   padding: 0 3px;
   border-radius: 3px;
@@ -937,9 +938,11 @@
 }
 
 @media (min-width: 700px) {
-  .shift {
+  .shifts {
     right: 6px;
     bottom: 5px;
+  }
+  .shift {
     padding: 1px 6px;
     font-size: 11px;
   }
@@ -970,20 +973,42 @@
 }
 
 .stampHint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0 2px 6px;
   font-size: 12px;
   color: var(--muted);
 }
 
+.stampEdit {
+  flex: none;
+  margin: -4px -4px -4px 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+/* many labels: more rows, and past three they scroll */
 .stamps {
   display: flex;
+  flex-wrap: wrap;
+  max-height: 132px;
+  overflow-y: auto;
   gap: 6px;
 }
 
 .stampChip {
-  flex: 1;
+  flex: 1 0 auto;
   height: 40px;
-  min-width: 0;
+  min-width: 52px;
+  padding: 0 8px;
   border: 2px solid transparent;
   border-radius: 12px;
   color: var(--ink);
@@ -1051,7 +1076,6 @@
   font-size: 16px;
   line-height: 22px;
 }
-:global(html[data-size="large"]) .keywords,
 :global(html[data-size="large"]) .inkLabel {
   font-size: 12.5px;
 }
@@ -1110,7 +1134,6 @@
   font-size: 19px;
   line-height: 26px;
 }
-:global(html[data-size="xlarge"]) .keywords,
 :global(html[data-size="xlarge"]) .inkLabel {
   font-size: 14.5px;
 }
@@ -1161,5 +1184,194 @@
   }
   :global(html[data-size="xlarge"]) .shift {
     font-size: 14px;
+  }
+}
+
+/* ---------- 날짜숲 (see globals.css and ForestDecor) ---------- */
+:global(html[data-theme^="forest"]) .wrap {
+  position: relative;
+  max-width: none;
+  padding-inline: max(9px, calc((100% - 1200px) / 2));
+  padding-bottom: var(--woods);
+}
+
+:global(html[data-theme^="forest"]) .tabRow {
+  position: relative;
+  margin: 0 0 6px;
+}
+
+:global(html[data-theme^="forest"]) .tabs,
+:global(html[data-theme^="forest"]) .clearMonth {
+  background: var(--pill);
+}
+
+:global(html[data-theme^="forest"]) .clearMonth {
+  border: 1.5px solid var(--edge);
+  color: var(--ink);
+}
+
+:global(html[data-theme^="forest"]) .tab {
+  color: var(--ink);
+}
+
+:global(html[data-theme^="forest"]) .tabOn {
+  background: #fcc9c6;
+  color: var(--accent-text);
+}
+
+:global(html[data-theme^="forest"]) .weekdays {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+:global(html[data-theme^="forest"]) .grid {
+  gap: 3px;
+  padding-inline: 1px;
+  clip-path: inset(0 0 4px); /* not the top edge of the next month's days */
+}
+
+:global(html[data-theme^="forest"]) .cell {
+  border-radius: 9px;
+}
+
+:global(html[data-theme^="forest"]) .cell:not(.picked) {
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+/* the days have to stand out from the woods: white with a clear edge and dark numbers, other months' sunk into the page */
+:global(html[data-theme^="forest"]) .num {
+  font-weight: 700;
+}
+
+:global(html[data-theme^="forest"]:not([data-size])) .num {
+  font-size: 13.5px;
+}
+
+:global(html[data-theme^="forest"]) .outside:not(.picked) {
+  background: var(--away);
+  box-shadow: none;
+}
+
+:global(html[data-theme^="forest"]) .outside .num {
+  opacity: 0.55;
+}
+
+@media (max-width: 699px) {
+  :global(html[data-theme^="forest"]) .grid {
+    gap: 2px;
+  }
+  :global(html[data-theme^="forest"]) .cell {
+    padding-inline: 3px;
+  }
+  :global(html[data-theme="forest-ebu"]) .wrap {
+    padding-top: calc(2px + var(--safe-top));
+  }
+}
+
+/* 에부: the buttons up in the sky, the title lower between the blossoms and the sleeping cat */
+:global(html[data-theme="forest-ebu"]) .header {
+  align-items: flex-start;
+  height: 86px;
+  padding: 0 0 0 calc(110 * var(--u));
+  gap: 2px;
+}
+
+:global(html[data-theme="forest-ebu"]) .title {
+  margin-top: 23px;
+}
+
+:global(html[data-theme="forest-ebu"]) .tabs {
+  flex: none;
+  width: 172px;
+  margin-left: 14px;
+}
+
+:global(html[data-theme="forest-ebu"]) .clearMonth {
+  margin-right: 14px;
+}
+
+/* 와리: the title on a cream bar, the dog leaning on the weekdays */
+:global(html[data-theme="forest-wari"]) .wrap {
+  padding-top: calc(16px + var(--safe-top));
+}
+
+:global(html[data-theme="forest-wari"]) .header {
+  padding: 1px 4px 1px 10px;
+  margin-right: calc(80 * var(--u));
+  border-radius: 999px;
+  background: var(--pill);
+  gap: 1px;
+}
+
+:global(html[data-theme="forest-wari"]) .tabRow {
+  margin-top: 9px;
+}
+
+:global(html[data-theme="forest-wari"]) .tabs {
+  margin-left: calc(362 * var(--u));
+}
+
+:global(html[data-theme="forest-wari"]) .weekdays {
+  margin-bottom: 5px;
+  padding-block: 4px;
+  border-radius: 999px;
+  background: var(--pill);
+}
+
+@media (max-width: 699px) {
+  :global(html[data-theme="forest-wari"]) .title {
+    font-size: 17px;
+  }
+}
+
+@media (max-width: 379px) {
+  :global(html[data-theme="forest-wari"]) .header {
+    margin-right: 0;
+  }
+}
+
+@media (min-width: 700px) {
+  :global(html[data-theme^="forest"]) .wrap {
+    padding-inline: max(24px, calc((100% - 1200px) / 2));
+  }
+  :global(html[data-theme="forest-ebu"]) .header {
+    height: 122px;
+    padding-left: 40px;
+  }
+  :global(html[data-theme="forest-ebu"]) .title {
+    margin-top: 46px;
+  }
+  :global(html[data-theme="forest-ebu"]) .title ~ .nav,
+  :global(html[data-theme="forest-ebu"]) .nav:first-child {
+    margin-top: 44px;
+  }
+  :global(html[data-theme="forest-ebu"]) .tabs {
+    width: 220px;
+  }
+  :global(html[data-theme="forest-wari"]) .header {
+    padding: 5px 14px;
+  }
+  :global(html[data-theme="forest-wari"]) .tabRow {
+    margin-top: 16px;
+  }
+}
+
+/* English on phones: a little smaller so everyday words fit a cell, longer ones break with a hyphen */
+@media (max-width: 699px) {
+  :global(html:lang(en)) .holiday {
+    font-size: 8px;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+  :global(html:lang(en)) .keywords li {
+    -webkit-hyphens: auto;
+    hyphens: auto;
+  }
+  :global(html:lang(en):not([data-size])) .keywords {
+    font-size: 11px;
+    line-height: 14px;
   }
 }

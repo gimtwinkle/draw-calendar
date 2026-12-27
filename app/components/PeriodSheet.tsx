@@ -6,6 +6,7 @@ import { PERIOD_COLORS, periodBg, type Period, type PeriodColor } from "../lib/p
 import { newId } from "../lib/types";
 import picker from "./StylePicker.module.css";
 import ann from "./AnniversarySheet.module.css";
+import { L } from "../lib/lang";
 import css from "./PeriodSheet.module.css";
 
 /**
@@ -45,13 +46,13 @@ export default function PeriodSheet({
         className={picker.sheet}
         role="dialog"
         aria-modal="true"
-        aria-label="기간 일정"
+        aria-label={L("기간 일정", "Multi-day event")}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={picker.grip} />
         <div className={picker.head}>
-          <strong>{period ? "기간 일정 고치기" : "기간 일정"}</strong>
-          <span className={picker.count}>{days}일</span>
+          <strong>{period ? L("기간 일정 고치기", "Edit event") : L("기간 일정", "Multi-day event")}</strong>
+          <span className={picker.count}>{L(`${days}일`, `${days} ${days === 1 ? "day" : "days"}`)}</span>
         </div>
         <p className={picker.subtitle}>
           {dayTitle(from)}
@@ -63,13 +64,13 @@ export default function PeriodSheet({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && save()}
-          placeholder="예: 겨울방학, 제주 여행"
+          placeholder={L("예: 겨울방학, 제주 여행", "e.g. Winter break, Jeju trip")}
           maxLength={24}
-          aria-label="기간 일정 이름"
+          aria-label={L("기간 일정 이름", "Event name")}
           autoFocus
         />
 
-        <div className={css.colors} role="radiogroup" aria-label="색">
+        <div className={css.colors} role="radiogroup" aria-label={L("색", "Color")}>
           {PERIOD_COLORS.map((c) => (
             <button
               key={c.key}
@@ -85,19 +86,19 @@ export default function PeriodSheet({
         </div>
 
         <div className={css.preview} style={{ background: periodBg(color) }} aria-hidden>
-          {title.trim() || "미리보기"}
+          {title.trim() || L("미리보기", "Preview")}
         </div>
 
         <button type="button" className={picker.done} onClick={save} disabled={!title.trim()}>
-          {period ? "저장" : "기간 일정 넣기"}
+          {period ? L("저장", "Save") : L("기간 일정 넣기", "Add event")}
         </button>
         {period && onRemove && (
           <button type="button" className={css.remove} onClick={() => onRemove(period.id)}>
-            지우기
+            {L("지우기", "Delete")}
           </button>
         )}
         <button type="button" className={ann.close} onClick={onClose}>
-          닫기
+          {L("닫기", "Close")}
         </button>
       </div>
     </div>

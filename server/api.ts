@@ -1,6 +1,8 @@
 import { Hono, type Context } from "hono";
-import { auth } from "./auth";
+import { auth, canEmail } from "./auth";
 import type { Env } from "./env";
+import type { NewItem } from "./news";
+import { canPush, fromB64, isPushService } from "./push";
 
 /**
  * Everything under /api: sign-in (Better Auth) and the shared schedules in D1.
@@ -87,7 +89,7 @@ const marks = (n: number) => Array(n).fill("?").join(",");
 app.get("/api/me", async (c) => {
   const user = await userOf(c);
   // Sign-in methods set up on this server (the app hides the others).
-  const providers = ["email", ...(c.env.KAKAO_CLIENT_ID ? ["kakao"] : []), ...(c.env.GOOGLE_CLIENT_ID ? ["google"] : [])];
+  const providers = [...(canEmail(c.env) ? ["email"] : []), ...(c.env.KAKAO_CLIENT_ID ? ["kakao"] : []), ...(c.env.GOOGLE_CLIENT_ID ? ["google"] : [])];
   if (!user) return c.json({ user: null, providers });
   const db = c.env.DB;
   const [profile, cals, members] = await db.batch<Record<string, unknown>>([
@@ -117,7 +119,10 @@ app.get("/api/me", async (c) => {
         .filter((m) => m.calendar_id === cal.id)
         .map((m) => ({ userId: m.user_id, color: m.color, name: (m.name as string | null) ?? "?" })),
     })),
+    canMake: cals.results.filter((cal) => cal.owner === user.id && cal.kind === "shared").length < limitOf(c.env),
     providers,
+    kakaoJs: c.env.KAKAO_JS_KEY || undefined,
+    pushKey: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : undefined,
   });
 });
 
@@ -128,39 +133,150 @@ app.put("/api/profile", signedIn, async (c) => {
   await c.env.DB.prepare("insert into profiles (id, name) values (?, ?) on conflict (id) do update set name = excluded.name")
     .bind(c.get("userId"), n)
     .run();
+  // the others see the new name right away
+  const { results } = await c.env.DB.prepare("select calendar_id from members where user_id = ?").bind(c.get("userId")).all<{ calendar_id: string }>();
+  for (const m of results) tell(c, m.calendar_id, { members: true });
   return c.json({ ok: true });
 });
 
+/** Nobody needs more; keeps a runaway script from filling the database. */
+const MOST = 20;
+const limitOf = (env: Env) => Math.min(MOST, Number(env.FREE_SCHEDULES) || MOST);
+
+const calName = (name: unknown) => String(name ?? "").trim().slice(0, 40);
+
 /**
- * The calendars everyone starts with: one only they can see, one to write in together.
- * Makes only what's missing (so signing in on two devices at once still makes one of
- * each, and someone who already has a shared one just gets the private one).
- * `joining`: they came by an invite, which brings its own shared calendar.
- * `id` is the private calendar when this person had none at all, i.e. a new account.
+ * Make a schedule to share and join it as its first member.
+ * With `ifNone`, what everyone starts with instead: one calendar only they can see and one
+ * to share. Makes only what's missing (so signing in on two devices at once still makes one
+ * of each, and someone who already has a shared one just gets the private one).
+ * `joining`: they came by an invitation, which brings its own shared one.
+ * `id` is then the private one if this person had none at all, i.e. a new account.
  */
 app.post("/api/calendars", signedIn, async (c) => {
-  const { joining } = await body<{ joining?: boolean }>(c);
+  const { name, ifNone, privateName, joining } = await body<{ name?: string; ifNone?: boolean; privateName?: string; joining?: boolean }>(c);
   const me = c.get("userId");
+  const id = crypto.randomUUID();
   const db = c.env.DB;
-  const privateId = crypto.randomUUID();
-  const make = (id: string, name: string, kind: "private" | "shared") => [
-    db
-      .prepare(
-        `insert into calendars (id, name, owner, kind) select ?1, ?3, ?2, ?4 where not exists (
-           select 1 from members m join calendars k on k.id = m.calendar_id where m.user_id = ?2 and k.kind = ?4)`,
-      )
-      .bind(id, me, name, kind),
+  const make = (cal: string, called: string, kind: "private" | "shared", guard: string) => [
+    db.prepare(`insert into calendars (id, name, owner, kind) select ?1, ?3, ?2, ?4 where ${guard}`).bind(cal, me, called, kind),
     db
       .prepare("insert into members (calendar_id, user_id, color) select ?1, ?2, 0 where exists (select 1 from calendars where id = ?1)")
-      .bind(id, me),
+      .bind(cal, me),
   ];
-  // A batch is one transaction: two devices can't both find nothing there.
-  const [had] = await db.batch<{ n: number }>([
-    db.prepare("select count(*) as n from members where user_id = ?").bind(me),
-    ...make(privateId, "나만의 캘린더", "private"),
-    ...(joining ? [] : make(crypto.randomUUID(), "우리 스케줄", "shared")),
+  const sharedName = calName(name) || "우리 스케줄";
+  if (ifNone) {
+    const none = "not exists (select 1 from members m join calendars k on k.id = m.calendar_id where m.user_id = ?2 and k.kind = ?4)";
+    // A batch is one transaction: two devices can't both find nothing there.
+    const [had] = await db.batch<{ n: number }>([
+      db.prepare("select count(*) as n from members where user_id = ?").bind(me),
+      ...make(id, calName(privateName) || "나만의 캘린더", "private", none),
+      ...(joining ? [] : make(crypto.randomUUID(), sharedName, "shared", none)),
+    ]);
+    return c.json({ id: had.results[0].n === 0 ? id : null });
+  }
+  const [made] = await db.batch(
+    make(id, sharedName, "shared", `(select count(*) from calendars where owner = ?2 and kind = 'shared') < ${limitOf(c.env)}`),
+  );
+  if (!made.meta.changes) throw new HttpError(403, "group limit");
+  return c.json({ id });
+});
+
+/** Its name: for whoever made it to change. */
+app.put("/api/calendars/:cal", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  const name = calName((await body<{ name?: string }>(c)).name);
+  if (!name) throw new HttpError(400, "bad name");
+  const res = await c.env.DB.prepare("update calendars set name = ? where id = ? and owner = ?").bind(name, cal, c.get("userId")).run();
+  if (!res.meta.changes) throw new HttpError(403, "only the person who made it can rename it");
+  tell(c, cal, { members: true });
+  return c.json({ ok: true });
+});
+
+/** Everyone always has one schedule to write in. */
+async function mustHaveAnother(c: C, cal: string) {
+  const other = await c.env.DB.prepare("select 1 from members where user_id = ? and calendar_id <> ?").bind(c.get("userId"), cal).first();
+  if (!other) throw new HttpError(400, "this is your only group");
+}
+
+/** The private calendar stays, and stays private. */
+async function mustBeShared(c: C, cal: string) {
+  const row = await c.env.DB.prepare("select kind from calendars where id = ?").bind(cal).first<{ kind: string }>();
+  if (row?.kind !== "shared") throw new HttpError(403, "not possible with a private calendar");
+}
+
+/** Take a schedule away, with everything in it, for everyone: only for whoever made it. */
+app.delete("/api/calendars/:cal", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  await mustBeMember(c, cal);
+  await mustBeShared(c, cal);
+  await mustHaveAnother(c, cal);
+  // (all its rows in other tables go along: on delete cascade)
+  const res = await c.env.DB.prepare("delete from calendars where id = ? and owner = ?").bind(cal, c.get("userId")).run();
+  if (!res.meta.changes) throw new HttpError(403, "only the person who made it can delete it");
+  c.executionCtx.waitUntil(
+    (async () => {
+      await room(c.env, cal).broadcast(JSON.stringify({ members: true }));
+      await room(c.env, cal).drop();
+    })(),
+  );
+  return c.json({ ok: true });
+});
+
+/** Leave someone else's schedule. What this person wrote stays, under their name; their coming shifts don't (nobody else could take them off). */
+app.post("/api/calendars/:cal/leave", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  const me = c.get("userId");
+  const db = c.env.DB;
+  await mustBeMember(c, cal);
+  const owned = await db.prepare("select 1 from calendars where id = ? and owner = ?").bind(cal, me).first();
+  if (owned) throw new HttpError(403, "the person who made it can't leave");
+  await mustHaveAnother(c, cal);
+  await db.batch([
+    db
+      .prepare("update lines set author_name = coalesce((select name from profiles where id = ?2), author_name) where calendar_id = ?1 and author_id = ?2")
+      .bind(cal, me),
+    db.prepare("delete from shifts where calendar_id = ? and user_id = ? and day >= date('now')").bind(cal, me),
+    db.prepare("delete from members where calendar_id = ? and user_id = ?").bind(cal, me),
   ]);
-  return c.json({ id: had.results[0].n === 0 ? privateId : null });
+  c.executionCtx.waitUntil(
+    (async () => {
+      await room(c.env, cal).drop(me);
+      await room(c.env, cal).broadcast(JSON.stringify({ members: true, shift: true }));
+    })(),
+  );
+  return c.json({ ok: true });
+});
+
+// ---------- notifications ----------
+
+/** This device wants to hear of new things in this person's shared schedules. */
+app.post("/api/push", signedIn, async (c) => {
+  const { endpoint, keys, lang } = await body<{ endpoint?: string; keys?: { p256dh?: string; auth?: string }; lang?: string }>(c);
+  const { p256dh = "", auth: secret = "" } = keys ?? {};
+  const size = (s: unknown) => {
+    try {
+      return fromB64(String(s)).length;
+    } catch {
+      return 0;
+    }
+  };
+  if (typeof endpoint !== "string" || endpoint.length > 2000 || !isPushService(endpoint, c.env) || size(p256dh) !== 65 || size(secret) !== 16) {
+    throw new HttpError(400, "bad subscription");
+  }
+  await c.env.DB.prepare(
+    `insert into push_subs (endpoint, user_id, p256dh, auth, lang) values (?, ?, ?, ?, ?)
+     on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, lang = excluded.lang`,
+  )
+    .bind(endpoint, c.get("userId"), p256dh, secret, lang === "en" ? "en" : "ko")
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete("/api/push", signedIn, async (c) => {
+  const { endpoint } = await body<{ endpoint?: string }>(c);
+  await c.env.DB.prepare("delete from push_subs where endpoint = ? and user_id = ?").bind(String(endpoint), c.get("userId")).run();
+  return c.json({ ok: true });
 });
 
 // ---------- invites ----------
@@ -168,8 +284,7 @@ app.post("/api/calendars", signedIn, async (c) => {
 app.post("/api/calendars/:cal/invites", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
-  const row = await c.env.DB.prepare("select kind from calendars where id = ?").bind(cal).first<{ kind: string }>();
-  if (row?.kind !== "shared") throw new HttpError(403, "a private calendar can't be shared");
+  await mustBeShared(c, cal);
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   const token = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
   const expires = new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString();
@@ -295,6 +410,8 @@ app.post("/api/calendars/:cal/days/:day", signedIn, async (c) => {
     }
   }
 
+  const inked = await known(db, "strokes", strokes.map((s) => String(s?.id)));
+
   const t = now();
   const writes: D1PreparedStatement[] = [];
   for (const l of lines) {
@@ -372,6 +489,9 @@ app.post("/api/calendars/:cal/days/:day", signedIn, async (c) => {
   if (changedLines.length || changedStrokes.length) {
     tell(c, cal, { lines: changedLines.map(lineOut), strokes: changedStrokes.map(strokeOut) });
   }
+  const fresh: NewItem[] = lines.filter((l) => !before.has(l.id)).map((l) => ({ kind: "line", id: l.id }));
+  if (strokes.some((s) => !inked.has(s.id))) fresh.push({ kind: "ink", id: day });
+  news(c, cal, fresh);
   return c.json({ ok: true });
 });
 
@@ -393,6 +513,7 @@ app.post("/api/calendars/:cal/anniversaries", signedIn, async (c) => {
   const db = c.env.DB;
   const { added = [], removed = [] } = await body<{ added?: { id: string }[]; removed?: string[] }>(c);
   const writes: D1PreparedStatement[] = [];
+  const there = await known(db, "anniversaries", added.map((a) => String(a?.id)));
   for (const a of added) {
     if (typeof a?.id !== "string" || !a.id) throw new HttpError(400, "bad anniversary");
     writes.push(
@@ -412,6 +533,7 @@ app.post("/api/calendars/:cal/anniversaries", signedIn, async (c) => {
   if (writes.length) {
     await db.batch(writes);
     tell(c, cal, { anniversary: true });
+    news(c, cal, added.filter((a) => !there.has(a.id)).map((a) => ({ kind: "anniversary", id: a.id })));
   }
   return c.json({ ok: true });
 });
@@ -421,10 +543,10 @@ app.post("/api/calendars/:cal/anniversaries", signedIn, async (c) => {
 app.get("/api/calendars/:cal/periods", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
-  const { results } = await c.env.DB.prepare("select data from periods where calendar_id = ? and deleted = 0")
+  const { results } = await c.env.DB.prepare("select data, created_by from periods where calendar_id = ? and deleted = 0")
     .bind(cal)
-    .all<{ data: string }>();
-  return c.json({ periods: results.map((r) => JSON.parse(r.data)) });
+    .all<{ data: string; created_by: string }>();
+  return c.json({ periods: results.map((r) => ({ ...JSON.parse(r.data), createdBy: r.created_by })) });
 });
 
 /** `saved`: new or changed periods; `removed`: ids. */
@@ -435,6 +557,7 @@ app.post("/api/calendars/:cal/periods", signedIn, async (c) => {
   const db = c.env.DB;
   const { saved = [], removed = [] } = await body<{ saved?: { id: string }[]; removed?: string[] }>(c);
   const writes: D1PreparedStatement[] = [];
+  const there = await known(db, "periods", saved.map((p) => String(p?.id)));
   for (const p of saved) {
     if (typeof p?.id !== "string" || !p.id) throw new HttpError(400, "bad period");
     writes.push(
@@ -454,42 +577,77 @@ app.post("/api/calendars/:cal/periods", signedIn, async (c) => {
   if (writes.length) {
     await db.batch(writes);
     tell(c, cal, { period: true });
+    news(c, cal, saved.filter((p) => !there.has(p.id)).map((p) => ({ kind: "period", id: p.id })));
   }
   return c.json({ ok: true });
 });
 
 // ---------- shift marks ----------
 
-const SHIFT_KINDS = ["day", "night", "off", "rest"];
+const KIND = /^[\w-]{1,40}$/;
+const TAG_COLORS = ["peach", "yellow", "mint", "blue", "purple", "gray"];
+
+interface ShiftTypeIn {
+  kind: string;
+  label: string;
+  color: string;
+  hidden?: boolean;
+}
+
+/** The marks people set up: checked, with nothing else let in. */
+function shiftTypes(input: unknown): ShiftTypeIn[] {
+  // 12 on the list, plus the ones taken off it that days still have
+  if (!Array.isArray(input) || input.length < 1 || input.length > 60) throw new HttpError(400, "bad shift types");
+  return (input as Partial<ShiftTypeIn>[]).map((t) => {
+    const label = String(t?.label ?? "").trim();
+    if (!KIND.test(String(t?.kind)) || label.length < 1 || label.length > 20 || !TAG_COLORS.includes(String(t?.color))) {
+      throw new HttpError(400, "bad shift types");
+    }
+    return { kind: String(t.kind), label, color: String(t.color), ...(t.hidden ? { hidden: true } : {}) };
+  });
+}
 
 app.get("/api/calendars/:cal/shifts", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
-  const { results } = await c.env.DB.prepare("select day, kind from shifts where calendar_id = ?")
-    .bind(cal)
-    .all<{ day: string; kind: string }>();
-  return c.json({ shifts: Object.fromEntries(results.map((r) => [r.day, r.kind])) });
+  const db = c.env.DB;
+  const [marks, types] = await db.batch<Record<string, string>>([
+    db.prepare("select day, kind, user_id from shifts where calendar_id = ?").bind(cal),
+    db.prepare("select shift_types from calendars where id = ?").bind(cal),
+  ]);
+  const set = types.results[0]?.shift_types;
+  const mine: Record<string, string> = {};
+  const others: Record<string, Record<string, string>> = {};
+  for (const m of marks.results) (m.user_id === c.get("userId") ? mine : (others[m.user_id] ??= {}))[m.day] = m.kind;
+  return c.json({
+    shifts: mine,
+    others,
+    types: set ? JSON.parse(set) : null,
+  });
 });
 
-/** `marks`: day → kind, or null to clear that day. */
+/** `marks`: my own, day → kind, or null to clear that day. `types`: the marks there are, all of them. */
 app.post("/api/calendars/:cal/shifts", signedIn, async (c) => {
   const cal = param(c, "cal");
   await mustBeMember(c, cal);
   const me = c.get("userId");
   const db = c.env.DB;
-  const { marks = {} } = await body<{ marks?: Record<string, string | null> }>(c);
+  const { marks = {}, types } = await body<{ marks?: Record<string, string | null>; types?: unknown }>(c);
   const writes: D1PreparedStatement[] = [];
+  if (types !== undefined) {
+    writes.push(db.prepare("update calendars set shift_types = ? where id = ?").bind(JSON.stringify(shiftTypes(types)), cal));
+  }
   for (const [day, kind] of Object.entries(marks)) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, "bad day");
     if (kind === null) {
-      writes.push(db.prepare("delete from shifts where calendar_id = ? and day = ?").bind(cal, day));
+      writes.push(db.prepare("delete from shifts where calendar_id = ? and day = ? and user_id = ?").bind(cal, day, me));
     } else {
-      if (!SHIFT_KINDS.includes(kind)) throw new HttpError(400, "bad shift");
+      if (typeof kind !== "string" || !KIND.test(kind)) throw new HttpError(400, "bad shift");
       writes.push(
         db
           .prepare(
-            `insert into shifts (calendar_id, day, kind, updated_by) values (?, ?, ?, ?)
-             on conflict (calendar_id, day) do update set kind = excluded.kind, updated_by = excluded.updated_by,
+            `insert into shifts (calendar_id, day, kind, user_id) values (?, ?, ?, ?)
+             on conflict (calendar_id, day, user_id) do update set kind = excluded.kind,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
           )
           .bind(cal, day, kind, me),
@@ -518,6 +676,16 @@ app.get("/api/calendars/:cal/photos/:day", signedIn, async (c) => {
     .bind(cal, day)
     .first<{ data: string }>();
   return c.json({ photo: row?.data ?? null });
+});
+
+/** The days with a photo this person put there. */
+app.get("/api/calendars/:cal/my-photos", signedIn, async (c) => {
+  const cal = param(c, "cal");
+  await mustBeMember(c, cal);
+  const { results } = await c.env.DB.prepare("select day from photos where calendar_id = ? and updated_by = ?")
+    .bind(cal, c.get("userId"))
+    .all<{ day: string }>();
+  return c.json({ days: results.map((r) => r.day) });
 });
 
 /** `photo`: the day's new photo, or null to take it off. */
@@ -563,6 +731,21 @@ const room = (env: Env, cal: string) => env.ROOMS.get(env.ROOMS.idFromName(cal))
 
 function tell(c: C, cal: string, message: object) {
   c.executionCtx.waitUntil(room(c.env, cal).broadcast(JSON.stringify(message)));
+}
+
+/** Which of these are already there (taken off ones too: putting one back is no news). */
+async function known(db: D1Database, table: "strokes" | "periods" | "anniversaries", ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const part of chunks(ids)) {
+    const { results } = await db.prepare(`select id from ${table} where id in (${marks(part.length)})`).bind(...part).all<{ id: string }>();
+    results.forEach((r) => out.add(r.id));
+  }
+  return out;
+}
+
+/** The others get a notification of what's new, once the writer is done (server/room.ts). */
+function news(c: C, cal: string, items: NewItem[]) {
+  if (canPush(c.env)) c.executionCtx.waitUntil(room(c.env, cal).wrote(cal, c.get("userId"), items));
 }
 
 app.all("/api/*", (c) => c.json({ error: "not found" }, 404));

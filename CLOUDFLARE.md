@@ -35,6 +35,7 @@
    npx wrangler secret put BETTER_AUTH_SECRET
    npx wrangler secret put KAKAO_CLIENT_ID
    npx wrangler secret put KAKAO_CLIENT_SECRET
+   npx wrangler secret put KAKAO_JS_KEY
    npx wrangler secret put GOOGLE_CLIENT_ID
    npx wrangler secret put GOOGLE_CLIENT_SECRET
    npx wrangler secret put RESEND_API_KEY
@@ -57,7 +58,8 @@
 ## 이메일 로그인 메일 보내기 (resend.com)
 1. resend.com에 가입하고 보내는 도메인을 인증해요.
 2. API 키를 만들어 `RESEND_API_KEY`에 넣어요.
-3. `EMAIL_FROM`에는 `손글씨 스케줄러 <login@내도메인>`처럼 인증한 도메인의 주소를 넣어요.
+3. 둘 다 넣기 전에는 배포된 앱에 이메일 로그인 칸이 나오지 않아요.
+4. `EMAIL_FROM`에는 `손글씨 스케줄러 <login@내도메인>`처럼 인증한 도메인의 주소를 넣어요.
 
 ## 카카오·Google 로그인
 돌아올 주소(Redirect URI)에 아래 주소를 등록해요. 개발용 주소와 배포 주소를 둘 다 넣어 두면 편해요.
@@ -65,6 +67,14 @@
 - Google: `https://(배포 주소)/api/auth/callback/google`, `http://localhost:3000/api/auth/callback/google`
 
 카카오는 비즈 앱이 아니면 이메일을 주지 않아요. 이때는 이메일 없이 로그인되고, 계정 화면에 이메일이 나오지 않아요.
+
+## 카카오톡으로 초대하기
+developers.kakao.com에서 로그인에 쓰는 앱을 열어요.
+1. [앱] > [플랫폼 키] > [JavaScript 키]를 눌러 [JavaScript SDK 도메인]에 `https://(배포 주소)`를 등록해요.
+2. [앱] > [제품 링크 관리] > [웹 도메인]에도 같은 주소를 등록해요. 메시지의 버튼이 이 주소로만 열려요.
+3. JavaScript 키를 `KAKAO_JS_KEY`에 넣어요.
+
+키가 없으면 폰·패드에서는 공유 창이 열리고(카카오톡을 고르면 돼요), 컴퓨터에서는 초대 메시지가 복사돼요.
 
 ## 확인하기
 - `npm run check:server`: 서버 코드 타입 검사

@@ -47,7 +47,9 @@
 	],
 	"vars": {
 		// Addresses people sign in from. Add your own domain here if you connect one.
-		"AUTH_HOSTS": "*.workers.dev,localhost:8787"
+		"AUTH_HOSTS": "*.workers.dev,localhost:8787",
+		// Notifications: the public half of the key (the private half is the secret VAPID_PRIVATE_KEY).
+		"VAPID_PUBLIC_KEY": "BMxF8LzxLS4ViRkp3vsW-qCTxkjWmQlPkb-fakKdKH1u0R01kwPZRmdguXhCYRRIcarC0T1Uw_c279n65AXBLUU"
 	},
 	"observability": {
 		"enabled": true

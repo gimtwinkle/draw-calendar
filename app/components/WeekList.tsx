@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { WEEKDAYS, addDays } from "../lib/dates";
+import { addDays, weekdays } from "../lib/dates";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
 import { styledRest } from "../lib/runs";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
 import type { DayDoc } from "../lib/types";
 import { periodBg, periodsOn, type Period } from "../lib/period";
-import { shiftOf, type Shifts } from "../lib/shift";
+import { shiftsOn, type ShiftBook } from "../lib/shift";
+import ShiftMarks from "./ShiftMarks";
 import InkThumb from "./InkThumb";
 import { textStyleClass } from "./textStyles";
+import type { Friend } from "./Characters";
+import { DayArt } from "./ForestDecor";
 import SnapPager from "./SnapPager";
+import { L } from "../lib/lang";
 import css from "./WeekList.module.css";
 
 /** 주: weeks stacked up and down; drag to the next one and let go, it snaps into place. */
@@ -23,16 +27,22 @@ export default function WeekList({
   shifts,
   today,
   flash,
+  who,
+  friend,
   onWeek,
 }: {
+  /** a design theme's character, drawn on the days */
+  friend?: Friend;
   start: string;
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
   periods: Period[];
-  shifts: Shifts;
+  shifts: ShiftBook;
   today: string;
   /** today's number blinks */
   flash: boolean;
+  /** only this member's shift marks (null: everyone's) */
+  who: string | null;
   onWeek: (start: string) => void;
 }) {
   return (
@@ -41,6 +51,7 @@ export default function WeekList({
       onMove={(step) => onWeek(addDays(start, 7 * step))}
       page={(n) => (
         <WeekPage
+          key={addDays(start, 7 * n)}
           start={addDays(start, 7 * n)}
           docs={docs}
           anns={anns}
@@ -48,6 +59,8 @@ export default function WeekList({
           shifts={shifts}
           today={today}
           flash={flash}
+          who={who}
+          friend={friend}
         />
       )}
     />
@@ -66,14 +79,18 @@ function WeekPage({
   shifts,
   today,
   flash,
+  who,
+  friend,
 }: {
+  friend?: Friend;
   start: string;
   docs: Record<string, DayDoc>;
   anns: Anniversary[];
   periods: Period[];
-  shifts: Shifts;
+  shifts: ShiftBook;
   today: string;
   flash: boolean;
+  who: string | null;
 }) {
   const days = Array.from({ length: 9 }, (_, i) => addDays(start, i - 1));
 
@@ -86,6 +103,7 @@ function WeekPage({
         const holiday = holidayName(d);
         const dayAnns = anniversariesOn(anns, d);
         const dayPeriods = periodsOn(periods, d);
+        const marks = shiftsOn(shifts, d, who);
         const entries = sortKeepingFixes(doc?.entries ?? []);
         const ink = !!doc && doc.strokes.length > 0;
         return (
@@ -105,14 +123,11 @@ function WeekPage({
               .filter(Boolean)
               .join(" ")}
           >
+            {friend && <DayArt friend={friend} date={d} plain={outside || entries.length > 0 || ink} />}
             <span className={css.top}>
               <span className={css.num}>{Number(d.slice(8))}</span>
-              <span className={css.dow}>{WEEKDAYS[dow]}</span>
-              {shifts[d] && (
-                <span className={css.shift} style={{ background: shiftOf(shifts[d])?.color }}>
-                  {shiftOf(shifts[d])?.label}
-                </span>
-              )}
+              <span className={css.dow}>{weekdays()[dow]}</span>
+              <ShiftMarks marks={marks} everyone={!who} className={css.shifts} each={css.shift} />
             </span>
             {(holiday || dayAnns.length > 0 || dayPeriods.length > 0) && (
               <span className={css.tags}>
@@ -152,7 +167,7 @@ function WeekPage({
                 <InkThumb strokes={doc!.strokes} />
               </span>
             )}
-            {ink && entries.length > 0 && <span className={css.inkLabel}>✎ 손글씨</span>}
+            {ink && entries.length > 0 && <span className={css.inkLabel}>{L("✎ 손글씨", "✎ Handwriting")}</span>}
           </Link>
         );
       })}

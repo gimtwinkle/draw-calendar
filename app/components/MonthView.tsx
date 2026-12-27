@@ -2,26 +2,27 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavGestures } from "../lib/gestures";
-import { WEEKDAYS, addDays, fromKey, monthGrid, monthKey, parseMonth, todayKey, weekStart } from "../lib/dates";
+import { addDays, dayTitle, fromKey, monthGrid, monthKey, monthName, parseMonth, todayKey, weekStart, weekdays, yearMonth } from "../lib/dates";
 import { styledKeyword, styledRest } from "../lib/runs";
 import { useIsPhone } from "../lib/device";
 import { lunarLabel } from "../lib/lunar";
-import { loadAnniversaries, loadDays, loadPeriods, loadShifts, savePeriods, saveShifts } from "../lib/store";
-import { SHIFTS, shiftOf, type ShiftKind, type Shifts } from "../lib/shift";
-import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
+import { loadAnniversaries, loadDays, loadPeriods, loadShifts, savePeriods, saveShifts, saveShiftTypes } from "../lib/store";
+import { putBack, type Cleared } from "../lib/clear";
+import ClearSheet from "./ClearSheet";
+import { keepUsed, shiftBg, shiftsOn, type ShiftBook, type ShiftType } from "../lib/shift";
+import { annEmoji, anniversariesOn } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
 import { setSetting, useSetting } from "../lib/settings";
-import { useAccount } from "../lib/account";
+import { closeAsk, useAccount } from "../lib/account";
 import { watchCalendar } from "../lib/remote";
+import { NOTHING, see, useSeen } from "../lib/lastSeen";
 import AccountSheet from "./AccountSheet";
 import { formatMinutes, parseTime, sortKeepingFixes } from "../lib/time";
-import type { DayDoc } from "../lib/types";
+import CellWords from "./CellWords";
 import InkThumb from "./InkThumb";
-import NameSetup from "./NameSetup";
-import Tutorial from "./Tutorial";
-import { startTutorial, tutorialEvent } from "../lib/tutorial";
+import GuideSheet, { BookIcon } from "./GuideSheet";
 import { textStyleClass } from "./textStyles";
 import { setLayout, useLayout, useTheme } from "../lib/theme";
 import WeekList from "./WeekList";
@@ -29,18 +30,43 @@ import SnapPager from "./SnapPager";
 import PeriodSheet from "./PeriodSheet";
 import { dragged, periodBg, weekSegments, type Period } from "../lib/period";
 import { useRangeDrag } from "../lib/rangeDrag";
+import MemberBar from "./MemberBar";
+import ShiftMarks from "./ShiftMarks";
+import ShiftSheet from "./ShiftSheet";
+import { docsBy, periodsBy, useMemberView, viewMember } from "../lib/memberView";
 import ThemeSheet from "./ThemeSheet";
 import ImageSheet from "./ImageSheet";
-import { DayDecor, Scene } from "./YearEndDecor";
+import InstallSheet from "./InstallSheet";
+import StartSteps from "./StartSteps";
+import { useIsApp } from "../lib/install";
+import { DayArt, Scene, TabFriend } from "./ForestDecor";
+import { L } from "../lib/lang";
 import css from "./MonthView.module.css";
 
 /** How long the title is held before the image sheet opens. */
 const HOLD_IMAGE_MS = 1000;
 
+/** no answer: what was there stays */
+const offline = () => {};
+
 export default function MonthView() {
-  const params = useSearchParams();
+  const address = useSearchParams();
+  // A page turned by hand shows at once; the address (which Next follows a little later) catches up.
+  const [ahead, setAhead] = useState<string | null>(null);
+  const params = ahead ? new URLSearchParams(ahead) : address;
+  const caughtUp = ahead !== null && address.toString() === ahead;
+  useEffect(() => {
+    if (ahead === null) return;
+    const t = window.setTimeout(() => setAhead(null), caughtUp ? 0 : 700);
+    return () => window.clearTimeout(t);
+  }, [ahead, caughtUp]);
+  const turnTo = (q: string) => {
+    setAhead(q);
+    window.history.replaceState(null, "", `/?${q}`);
+  };
   const today = todayKey();
   const layout = useLayout();
+  const friend = useTheme().friend;
   // 주: ?w= picks the week (any day in it). Without ?m=, the month shown is the one its Saturday falls in.
   const wParam = params.get("w");
   const wAt = wParam && fromKey(wParam) ? weekStart(wParam) : null;
@@ -62,8 +88,8 @@ export default function MonthView() {
     flashTimer.current = window.setTimeout(() => setFlash(false), 2400);
   };
   // Every day loaded so far (this month, the ones above and below, the weeks around), for this schedule.
-  const [cache, setCache] = useState<{ source: string; docs: Record<string, DayDoc> }>({ source: "", docs: {} });
-  const [anns, setAnns] = useState<Anniversary[]>([]);
+  // What was shown last is there from the start, and the fresh data takes its place (lib/lastSeen.ts).
+  const last = useSeen();
   const isPhone = useIsPhone();
   // 음력 is off on phones unless switched on; small cells have no room for it.
   const showLunar = useSetting("showLunar", !isPhone);
@@ -72,11 +98,19 @@ export default function MonthView() {
   const source =
     acct.status === "loading" ? "loading" : acct.status === "ready" && acct.calendarId ? acct.calendarId : "local";
   const [rev, setRev] = useState(0); // bumped when someone changes something
-  const docs = cache.source === source ? cache.docs : {};
+  // (signed out, this device's own pages can be shown while the server is still asked)
+  const seen = last.source === source || (source === "loading" && last.source === "local") ? last : NOTHING;
+  const { docs: allDocs, anns, periods, shifts } = seen;
+  const setShifts = (change: (old: ShiftBook) => ShiftBook) => see(source, (old) => ({ shifts: change(old.shifts) }));
+  // sharing: one member's schedule, or everyone's
+  const who = useMemberView();
+  const docs = useMemo(() => docsBy(allDocs, who), [allDocs, who]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
-  const festive = !!useTheme().festive;
+  const [installOpen, setInstallOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const isApp = useIsApp();
 
   // The month as an image (share, save, wallpaper): hold the title a moment, or pick it from the menu.
   const [imageOpen, setImageOpen] = useState(false);
@@ -116,30 +150,63 @@ export default function MonthView() {
   };
 
   // Period schedules: drag across days to make one; tap its bar to change it.
-  const [periods, setPeriods] = useState<Period[]>([]);
   const [periodSheet, setPeriodSheet] = useState<{ start: string; end: string; period?: Period } | null>(null);
-  // Shift marks (주간·야간·비번·휴무): with 근무 on, tapping a day stamps it (dragging stamps a run of days).
-  const [shifts, setShifts] = useState<Shifts>({});
+  // Shift marks (주간·야간·비번, or people's own): with 근무 on, tapping a day stamps it (dragging stamps a run of days).
   const [stamping, setStamping] = useState(false);
-  const [stamp, setStamp] = useState<ShiftKind | null>("day"); // null: 지우기
-  const markDays = (days: string[], kind: ShiftKind | null) => {
+  const stamps = shifts.types.filter((t) => !t.hidden);
+  const [chosen, setStamp] = useState<string | null>("day"); // null: 지우기
+  const stamp = chosen && (stamps.some((t) => t.kind === chosen) ? chosen : (stamps[0]?.kind ?? null));
+  const [shiftSheet, setShiftSheet] = useState(false);
+  const keepShiftTypes = (edited: ShiftType[]) => {
+    const types = keepUsed(edited, shifts);
+    setShifts((old) => ({ ...old, types }));
+    setShiftSheet(false);
+    void saveShiftTypes(types);
+  };
+  const markDays = (days: string[], kind: string | null) => {
     setShifts((old) => {
-      const next = { ...old };
+      const marks = { ...old.marks };
       for (const d of days) {
-        if (kind) next[d] = kind;
-        else delete next[d];
+        if (kind) marks[d] = kind;
+        else delete marks[d];
       }
-      return next;
+      return { ...old, marks };
     });
     void saveShifts(Object.fromEntries(days.map((d) => [d, kind])));
   };
   // one tap: the picked mark, or off again if the day already has it
-  const stampDay = (d: string) => markDays([d], stamp && shifts[d] !== stamp ? stamp : null);
+  const stampDay = (d: string) => markDays([d], stamp && shifts.marks[d] !== stamp ? stamp : null);
+
+  // 지우기: a day (held down) or the whole month, and for a while after, undo.
+  const [clearing, setClearing] = useState<{ kind: "day"; day: string } | { kind: "month" } | null>(null);
+  const [cleared, setCleared] = useState<Cleared | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  useEffect(() => {
+    if (!cleared || undoing) return;
+    const t = window.setTimeout(() => setCleared(null), 10_000);
+    return () => window.clearTimeout(t);
+  }, [cleared, undoing]);
+  const undoClear = async () => {
+    if (!cleared) return;
+    setUndoing(true);
+    try {
+      await putBack(cleared);
+      setCleared(null);
+    } catch {
+      // still there to try again
+    }
+    setUndoing(false);
+    setRev((r) => r + 1);
+  };
 
   const drag = useRangeDrag({
+    onHold: (d) => {
+      if (stamping) markDays([d], stamp);
+      else setClearing({ kind: "day", day: d });
+    },
     onPick: (start, end) => {
       if (!stamping) {
-        tutorialEvent("period-sheet");
+        if (who !== acct.userId) viewMember(null); // a new one is mine: keep it in sight
         return setPeriodSheet({ start, end });
       }
       const days: string[] = [];
@@ -153,19 +220,18 @@ export default function MonthView() {
       const q = dragged(p, grip, from, to);
       if (q.start === p.start && q.end === p.end) return;
       keepPeriods(periods.map((x) => (x.id === id ? q : x)));
-      tutorialEvent("period-dragged");
     },
   });
   // while a bar is dragged, it shows where it would land
   const shownPeriods = drag.bar
-    ? periods.map((p) => (p.id === drag.bar!.id ? dragged(p, drag.bar!.grip, drag.bar!.from, drag.bar!.to) : p))
-    : periods;
+    ? periodsBy(periods, who).map((p) => (p.id === drag.bar!.id ? dragged(p, drag.bar!.grip, drag.bar!.from, drag.bar!.to) : p))
+    : periodsBy(periods, who);
   const picked = drag.range && {
     from: drag.range.a < drag.range.b ? drag.range.a : drag.range.b,
     to: drag.range.a < drag.range.b ? drag.range.b : drag.range.a,
   };
   const keepPeriods = (list: Period[]) => {
-    setPeriods(list);
+    see(source, () => ({ periods: list }));
     setPeriodSheet(null);
     void savePeriods(list);
   };
@@ -187,24 +253,34 @@ export default function MonthView() {
     const dates = weekly
       ? Array.from({ length: 23 }, (_, i) => addDays(week, i - 8))
       : [...new Set([-1, 0, 1].flatMap((n) => monthGrid(yy, mm + n)))];
-    loadDays(dates).then((d) => {
-      if (alive) setCache((c) => ({ source, docs: c.source === source ? { ...c.docs, ...d } : d }));
-    });
+    loadDays(dates).then(
+      (d) =>
+        alive &&
+        see(
+          source,
+          (old) => {
+            const docs = { ...old.docs };
+            for (const k of dates) delete docs[k]; // emptied since: they don't come back
+            return { docs: { ...docs, ...d } };
+          },
+          dates,
+        ),
+      offline,
+    );
     return () => {
       alive = false;
     };
   }, [weekly, week, cur, source, rev]);
 
   useEffect(() => {
-    if (source !== "loading") loadAnniversaries().then(setAnns);
-  }, [source, rev]);
-
-  useEffect(() => {
-    if (source !== "loading") loadPeriods().then(setPeriods);
-  }, [source, rev]);
-
-  useEffect(() => {
-    if (source !== "loading") loadShifts().then(setShifts);
+    if (source === "loading") return;
+    let alive = true;
+    loadAnniversaries().then((anns) => alive && see(source, () => ({ anns })), offline);
+    loadPeriods().then((periods) => alive && see(source, () => ({ periods })), offline);
+    loadShifts().then((shifts) => alive && see(source, () => ({ shifts })), offline);
+    return () => {
+      alive = false;
+    };
   }, [source, rev]);
 
   // Shared schedule: refresh the month when anyone writes (a moment later, batched).
@@ -221,29 +297,34 @@ export default function MonthView() {
     };
   }, [source]);
 
-  // The tour walks through the month grid.
-  const tutorial = () => {
-    setLayout("grid");
-    startTutorial();
-  };
+  // Opens by itself when signing in didn't work. (Questions after signing in: StartSteps.)
+  const sheetOpen = accountOpen || !!acct.loginFailed;
+
+  const caret = (
+    <span className={css.caret} aria-hidden>
+      ▾
+    </span>
+  );
 
   return (
-    <main className={`${css.wrap} ${festive ? css.xmas : ""}`}>
-      {festive && <Scene />}
+    <main className={css.wrap} data-patterned>
+      {friend && <Scene friend={friend} />}
       <header className={css.header}>
         <Link
           className={`${css.nav} ${css.wideOnly}`}
           href={weekly ? `/?w=${addDays(week, -7)}` : `/?m=${monthKey(y, mi - 1)}`}
-          aria-label={weekly ? "지난주" : "이전 달"}
+          aria-label={weekly ? L("지난주", "Last week") : L("이전 달", "Previous month")}
         >
           ‹
         </Link>
         {/* Year and month are pickers (the phone's own wheel); the year one can also open the whole year. */}
         <h1 className={css.title} {...titleHold}>
-          <label className={css.pick}>
-            <span className={css.year}>{y}년</span>
+          {/* in English the month comes first */}
+          <label className={css.pick} style={{ order: L(0, 1) }}>
+            <span className={css.year}>{L(`${y}년`, `${y}`)}</span>
+            {L(null, caret)}
             <select
-              aria-label="연도 고르기"
+              aria-label={L("연도 고르기", "Choose a year")}
               value={y}
               onChange={(e) =>
                 e.target.value === "all"
@@ -253,25 +334,26 @@ export default function MonthView() {
             >
               {Array.from({ length: 21 }, (_, i) => y - 10 + i).map((yy) => (
                 <option key={yy} value={yy}>
-                  {yy}년
+                  {L(`${yy}년`, `${yy}`)}
                 </option>
               ))}
-              <option value="all">한 해 달력 보기</option>
+              <option value="all">{L("한 해 달력 보기", "See the whole year")}</option>
             </select>
           </label>
           <label className={css.pick}>
-            <b>{mi + 1}월</b>
-            <span className={css.caret} aria-hidden>
-              ▾
-            </span>
+            <b>
+              <span className={css.wideOnly}>{monthName(mi)}</span>
+              <span className={css.phoneOnly}>{monthName(mi, true)}</span>
+            </b>
+            {L(caret, null)}
             <select
-              aria-label="월 고르기"
+              aria-label={L("월 고르기", "Choose a month")}
               value={mi}
               onChange={(e) => router.push(`/?m=${monthKey(y, Number(e.target.value))}`)}
             >
               {Array.from({ length: 12 }, (_, i) => (
                 <option key={i} value={i}>
-                  {i + 1}월
+                  {monthName(i)}
                 </option>
               ))}
             </select>
@@ -286,12 +368,12 @@ export default function MonthView() {
         <Link
           className={`${css.nav} ${css.wideOnly}`}
           href={weekly ? `/?w=${addDays(week, 7)}` : `/?m=${monthKey(y, mi + 1)}`}
-          aria-label={weekly ? "다음 주" : "다음 달"}
+          aria-label={weekly ? L("다음 주", "Next week") : L("다음 달", "Next month")}
         >
           ›
         </Link>
-        <label className={`${css.switch} ${css.wideOnly}`} title="음력 날짜 표시">
-          <span>음력</span>
+        <label className={`${css.switch} ${css.wideOnly}`} title={L("음력 날짜 표시", "Show lunar dates")}>
+          <span>{L("음력", "Lunar")}</span>
           <input
             type="checkbox"
             role="switch"
@@ -300,17 +382,17 @@ export default function MonthView() {
           />
           <span className={css.track} aria-hidden />
         </label>
-        {/* 근무: stamp 주간·야간·비번·휴무 on the days right here */}
+        {/* 근무: stamp 주간·야간·비번 on the days right here */}
         <button
           type="button"
           className={`${css.iconBtn} ${stamping ? css.iconOn : ""}`}
           aria-pressed={stamping}
-          aria-label="근무"
-          title="근무 표시"
-          data-tut="shift"
+          aria-label={L("근무", "Shifts")}
+          title={L("근무 표시", "Mark shifts")}
           onClick={() => {
             setLayout("grid");
-            if (!stamping) tutorialEvent("shift-on");
+            // the marks stamped are mine
+            if (who && who !== acct.userId) viewMember(acct.userId ?? null);
             setStamping(!stamping);
           }}
         >
@@ -338,8 +420,8 @@ export default function MonthView() {
           className={css.iconBtn}
           href={here ? `/day/${today}` : "/"}
           onClick={() => !here && flashToday()}
-          aria-label={here ? "오늘 쓰기" : weekly ? "이번 주로" : "이번 달로"}
-          title={here ? "오늘 쓰기" : weekly ? "이번 주로" : "이번 달로"}
+          aria-label={here ? L("오늘 쓰기", "Write today") : weekly ? L("이번 주로", "This week") : L("이번 달로", "This month")}
+          title={here ? L("오늘 쓰기", "Write today") : weekly ? L("이번 주로", "This week") : L("이번 달로", "This month")}
         >
           {/* a calendar, and a tap on one of its days */}
           <svg viewBox="0 0 64 64" fill="none" aria-hidden>
@@ -368,9 +450,8 @@ export default function MonthView() {
           type="button"
           className={`${css.iconBtn} ${css.share} ${acct.status === "ready" ? css.shareOn : ""}`}
           onClick={() => setAccountOpen(true)}
-          data-tut="share"
-          aria-label="계정과 공유"
-          title="계정과 공유"
+          aria-label={L("계정과 공유", "Account & sharing")}
+          title={L("계정과 공유", "Account & sharing")}
         >
           {/* two people: share the schedule; signed in, how many write in it (🔒: only me) */}
           <svg
@@ -395,8 +476,8 @@ export default function MonthView() {
           type="button"
           className={`${css.iconBtn} ${css.wideOnly}`}
           onClick={() => setImageOpen(true)}
-          aria-label="달력 이미지로 저장"
-          title="달력 이미지로 저장"
+          aria-label={L("달력 이미지로 저장", "Save as a picture")}
+          title={L("달력 이미지로 저장", "Save as a picture")}
         >
           {/* a picture: the month as an image */}
           <svg
@@ -417,26 +498,49 @@ export default function MonthView() {
           type="button"
           className={`${css.help} ${css.wideOnly}`}
           onClick={() => setThemeOpen(true)}
-          aria-label="테마"
-          title="테마"
+          aria-label={L("테마", "Theme")}
+          title={L("테마", "Theme")}
         >
           🎨
         </button>
+        {!isApp && (
+          <button
+            type="button"
+            className={`${css.iconBtn} ${css.wideOnly}`}
+            onClick={() => setInstallOpen(true)}
+            aria-label={L("앱으로 설치", "Install the app")}
+            title={L("앱으로 설치", "Install the app")}
+          >
+            {/* an arrow into a tray */}
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 16v2A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-2" />
+            </svg>
+          </button>
+        )}
+        {/* the guide */}
         <button
           type="button"
-          className={`${css.help} ${css.wideOnly}`}
-          onClick={tutorial}
-          aria-label="사용법 보기"
-          title="사용법"
+          className={css.iconBtn}
+          onClick={() => setGuideOpen(true)}
+          aria-label={L("사용법", "How to use")}
+          title={L("사용법", "How to use")}
         >
-          ?
+          <BookIcon />
         </button>
-        {/* phones: 음력 and 사용법 tucked into one menu */}
+        {/* phones: 음력 and the rest tucked into one menu */}
         <button
           type="button"
           className={`${css.help} ${css.phoneOnly}`}
           onClick={() => setMenuOpen((o) => !o)}
-          aria-label="더 보기"
+          aria-label={L("더 보기", "More")}
           aria-expanded={menuOpen}
         >
           ⋯
@@ -445,7 +549,7 @@ export default function MonthView() {
           <div className={css.menuCatch} onClick={() => setMenuOpen(false)} data-nogesture>
             <div className={css.menu} onClick={(e) => e.stopPropagation()}>
               <label className={css.switch}>
-                <span>음력 날짜</span>
+                <span>{L("음력 날짜", "Lunar dates")}</span>
                 <input
                   type="checkbox"
                   role="switch"
@@ -459,21 +563,10 @@ export default function MonthView() {
                 className={css.menuItem}
                 onClick={() => {
                   setMenuOpen(false);
-                  setLayout("grid");
-                  setStamping(true);
-                }}
-              >
-                근무 입력
-              </button>
-              <button
-                type="button"
-                className={css.menuItem}
-                onClick={() => {
-                  setMenuOpen(false);
                   setImageOpen(true);
                 }}
               >
-                달력 이미지로 저장
+                {L("달력 이미지로 저장", "Save as a picture")}
               </button>
               <button
                 type="button"
@@ -483,82 +576,90 @@ export default function MonthView() {
                   setThemeOpen(true);
                 }}
               >
-                테마
+                {L("테마", "Theme")}
               </button>
-              <button
-                type="button"
-                className={css.menuItem}
-                onClick={() => {
-                  setMenuOpen(false);
-                  tutorial();
-                }}
-              >
-                사용법 보기
-              </button>
+              {!isApp && (
+                <button
+                  type="button"
+                  className={css.menuItem}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setInstallOpen(true);
+                  }}
+                >
+                  {L("앱으로 설치", "Install the app")}
+                </button>
+              )}
             </div>
           </div>
         )}
       </header>
 
       {/* 월 · 주: the month grid, or one week at a time */}
-      {!festive && (
-        <div className={css.tabRow}>
-          <nav className={css.tabs} aria-label="보기">
-            {(
-              [
-                ["grid", "월"],
-                ["week", "주"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={`${css.tab} ${layout === id ? css.tabOn : ""}`}
-                aria-pressed={layout === id}
-                data-tut={id === "week" ? "week" : undefined}
-                onClick={() => {
-                  setLayout(id);
-                  if (id === "week") tutorialEvent("layout-week");
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-        </div>
-      )}
+      <div className={css.tabRow}>
+        {friend && <TabFriend friend={friend} />}
+        <nav className={css.tabs} aria-label={L("보기", "View")}>
+          {(
+            [
+              ["grid", L("월", "Month")],
+              ["week", L("주", "Week")],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`${css.tab} ${layout === id ? css.tabOn : ""}`}
+              aria-pressed={layout === id}
+              onClick={() => {
+                setLayout(id);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        {!weekly && (
+          <button type="button" className={css.clearMonth} onClick={() => setClearing({ kind: "month" })}>
+            {/* a bin */}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M4.5 7h15M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6.5 7l.8 11.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7M10 11v5M14 11v5" />
+            </svg>
+            {L("초기화", "Clear")}
+          </button>
+        )}
+      </div>
 
       {weekly ? (
         <WeekList
+          friend={friend}
           start={week}
           docs={docs}
           anns={anns}
-          periods={periods}
+          periods={periodsBy(periods, who)}
           shifts={shifts}
+          who={who}
           today={today}
           flash={flash}
           // scrolled a page up or down: that week becomes the one in the address
           onWeek={(w) => {
-            router.replace(`/?w=${w}`, { scroll: false });
-            tutorialEvent("page-moved");
+            turnTo(`w=${w}`);
           }}
         />
       ) : (
         <>
           <div className={css.weekdays}>
-            {WEEKDAYS.map((w, i) => (
+            {weekdays().map((w, i) => (
               <div key={w} className={i === 0 ? css.sun : i === 6 ? css.sat : ""}>
                 {w}
               </div>
             ))}
           </div>
 
-          {/* drag up for next month, down for last month; letting go snaps to a whole month */}
+          {/* drag up for next month, down for last month; letting go turns a whole month */}
           <SnapPager
             at={cur}
             onMove={(step) => {
-              router.replace(`/?m=${monthKey(y, mi + step)}`, { scroll: false });
-              tutorialEvent("page-moved");
+              turnTo(`m=${monthKey(y, mi + step)}`);
             }}
             page={(n) => {
               const month = monthKey(y, mi + n);
@@ -570,6 +671,7 @@ export default function MonthView() {
               );
               return (
                 <div
+                  key={month}
                   className={`${css.grid} ${stamping ? css.stamping : ""}`}
                   {...(n === 0
                     ? {
@@ -607,16 +709,29 @@ export default function MonthView() {
                           d === today && flash && css.flash,
                           (dow === 0 || holidayName(d)) && css.sun,
                           holidayName(d) && !outside && css.holidayCell,
-                          festive && d.endsWith("-12-25") && css.christmas,
                           dow === 6 && !holidayName(d) && css.sat,
                         ]
                           .filter(Boolean)
                           .join(" ")}
                       >
+                        {friend && (
+                          <DayArt
+                            friend={friend}
+                            date={d}
+                            plain={
+                              outside ||
+                              lanes > 0 ||
+                              !!doc?.entries.length ||
+                              !!doc?.strokes.length ||
+                              anniversariesOn(anns, d).length > 0 ||
+                              shiftsOn(shifts, d, who).length > 0
+                            }
+                          />
+                        )}
                         <span className={css.numRow}>
                           <span className={css.num}>{Number(d.slice(8))}</span>
                           {showLunar && (
-                            <span className={css.lunar} title="음력">
+                            <span className={css.lunar} title={L("음력", "Lunar")}>
                               {lunarLabel(d)}
                             </span>
                           )}
@@ -639,7 +754,7 @@ export default function MonthView() {
                             {a.title}
                           </span>
                         ))}
-                        <ul className={css.keywords}>
+                        <CellWords ink={!!doc?.strokes.length}>
                           {sortKeepingFixes(doc?.entries ?? []).map((e) => {
                             const t = parseTime(e.text);
                             const k = styledKeyword(e);
@@ -668,15 +783,15 @@ export default function MonthView() {
                               </li>
                             );
                           })}
-                        </ul>
+                        </CellWords>
                         {doc && doc.strokes.length > 0 && <InkThumb strokes={doc.strokes} />}
-                        {festive && !outside && <DayDecor date={d} />}
-                        {shifts[d] && (
-                          <span className={css.shift} style={{ background: shiftOf(shifts[d])?.color }}>
-                            <span className={css.phoneOnly}>{shiftOf(shifts[d])?.short}</span>
-                            <span className={css.wideOnly}>{shiftOf(shifts[d])?.label}</span>
-                          </span>
-                        )}
+                        <ShiftMarks
+                          marks={shiftsOn(shifts, d, who)}
+                          everyone={!who}
+                          className={css.shifts}
+                          each={css.shift}
+                          short
+                        />
                       </Link>
                     );
                   })}
@@ -721,16 +836,22 @@ export default function MonthView() {
           />
         </>
       )}
+      {!stamping && <MemberBar who={who} />}
       {stamping && (
-        <div className={css.stampBar} role="toolbar" aria-label="근무 입력" data-ui>
-          <p className={css.stampHint}>날짜를 누르면 표시돼요 · 끌면 여러 날 한 번에</p>
-          <div className={css.stamps} data-tut="stamps">
-            {SHIFTS.map((t) => (
+        <div className={css.stampBar} role="toolbar" aria-label={L("근무 입력", "Mark shifts")} data-ui>
+          <p className={css.stampHint}>
+            <span>{L("날짜를 누르면 표시돼요 · 끌면 여러 날 한 번에", "Tap a day to mark it · drag for several")}</span>
+            <button type="button" className={css.stampEdit} onClick={() => setShiftSheet(true)}>
+              {L("라벨 편집", "Edit labels")}
+            </button>
+          </p>
+          <div className={css.stamps}>
+            {stamps.map((t) => (
               <button
                 key={t.kind}
                 type="button"
                 className={`${css.stampChip} ${stamp === t.kind ? css.stampOn : ""}`}
-                style={{ background: t.color }}
+                style={{ background: shiftBg(t) }}
                 aria-pressed={stamp === t.kind}
                 onClick={() => setStamp(t.kind)}
               >
@@ -743,28 +864,87 @@ export default function MonthView() {
               aria-pressed={stamp === null}
               onClick={() => setStamp(null)}
             >
-              지우기
+              {L("지우기", "Erase")}
             </button>
             <button
               type="button"
               className={css.stampDone}
-              onClick={() => {
-                setStamping(false);
-                tutorialEvent("shift-done");
-              }}
+              onClick={() => setStamping(false)}
             >
-              완료
+              {L("완료", "Done")}
             </button>
           </div>
         </div>
       )}
-      <Tutorial page="month" overSheet={accountOpen || themeOpen || imageOpen || !!periodSheet || stamping} />
-      <NameSetup />
-      {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
+      {sheetOpen && (
+        <AccountSheet
+          onClose={() => {
+            setAccountOpen(false);
+            closeAsk();
+          }}
+        />
+      )}
       {themeOpen && <ThemeSheet onClose={() => setThemeOpen(false)} />}
+      {installOpen && (
+        <InstallSheet
+          signedIn={acct.status === "ready"}
+          onClose={() => setInstallOpen(false)}
+        />
+      )}
+      {shiftSheet && <ShiftSheet types={stamps} onSave={keepShiftTypes} onClose={() => setShiftSheet(false)} />}
+      {clearing && (
+        <ClearSheet
+          title={clearing.kind === "day" ? dayTitle(clearing.day) : L(`${y}년 ${mi + 1}월 일정 초기화`, `Clear ${yearMonth(y, mi)}`)}
+          days={
+            clearing.kind === "day"
+              ? [clearing.day]
+              : monthGrid(y, mi).filter((d) => d.slice(0, 7) === monthKey(y, mi))
+          }
+          button={clearing.kind === "day" ? L("이 날 모두 지우기", "Clear this day") : L(`${mi + 1}월 일정 모두 지우기`, `Clear all of ${monthName(mi)}`)}
+          onPeriod={
+            clearing.kind === "day"
+              ? () => {
+                  setClearing(null);
+                  if (who !== acct.userId) viewMember(null);
+                  setPeriodSheet({ start: clearing.day, end: clearing.day });
+                }
+              : undefined
+          }
+          onCleared={(c) => {
+            setClearing(null);
+            setCleared(c);
+            setRev((r) => r + 1);
+          }}
+          onClose={() => setClearing(null)}
+        />
+      )}
+      <StartSteps
+        quiet={sheetOpen || !!cleared || stamping || themeOpen || installOpen || guideOpen || imageOpen || menuOpen || !!clearing || !!periodSheet}
+      />
+      {cleared && (
+        <div className={css.undo} role="status" data-ui>
+          <span>{L("지웠어요.", "Cleared.")}</span>
+          <button type="button" disabled={undoing} onClick={undoClear}>
+            {undoing ? L("되돌리는 중…", "Undoing…") : L("되돌리기", "Undo")}
+          </button>
+        </div>
+      )}
+      {guideOpen && (
+        <GuideSheet
+          canShare={acct.status !== "off"}
+          canInstall={!isApp}
+          onOpen={(to) => {
+            setGuideOpen(false);
+            if (to === "theme") setThemeOpen(true);
+            else if (to === "account") setAccountOpen(true);
+            else setInstallOpen(true);
+          }}
+          onClose={() => setGuideOpen(false)}
+        />
+      )}
       {imageOpen && (
         <ImageSheet
-          month={{ year: y, month: mi, docs, periods, shifts, anns, today }}
+          month={{ year: y, month: mi, docs: allDocs, periods: periodsBy(periods, who), shifts, who, anns, today }}
           onClose={() => !heldOpen.current && setImageOpen(false)}
         />
       )}
@@ -773,10 +953,7 @@ export default function MonthView() {
           start={periodSheet.start}
           end={periodSheet.end}
           period={periodSheet.period}
-          onSave={(p) => {
-            keepPeriods([...periods.filter((x) => x.id !== p.id), p]);
-            tutorialEvent("period-saved");
-          }}
+          onSave={(p) => keepPeriods([...periods.filter((x) => x.id !== p.id), p])}
           onRemove={(id) => keepPeriods(periods.filter((x) => x.id !== id))}
           onClose={() => setPeriodSheet(null)}
         />

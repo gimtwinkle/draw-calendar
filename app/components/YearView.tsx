@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAccount } from "../lib/account";
-import { WEEKDAYS, monthGrid, monthKey, todayKey } from "../lib/dates";
+import { monthGrid, monthKey, monthName, todayKey, weekdays, yearMonth } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { holidayName } from "../lib/holidays";
 import { loadDays } from "../lib/store";
+import { useTheme } from "../lib/theme";
+import { Scene, TabFriend } from "./ForestDecor";
+import { L } from "../lib/lang";
 import css from "./YearView.module.css";
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i);
@@ -17,6 +20,7 @@ export default function YearView() {
   const params = useSearchParams();
   const router = useRouter();
   const today = todayKey();
+  const friend = useTheme().friend;
   const fromUrl = Number(params.get("y"));
   const y = Number.isInteger(fromUrl) && fromUrl >= 1900 && fromUrl <= 2200 ? fromUrl : Number(today.slice(0, 4));
 
@@ -60,22 +64,24 @@ export default function YearView() {
   const thisMonth = today.slice(0, 7);
 
   return (
-    <main className={css.wrap}>
+    <main className={css.wrap} data-patterned>
+      {friend && <Scene friend={friend} />}
       <header className={css.header}>
-        <Link className={css.nav} href={`/year?y=${y - 1}`} aria-label="이전 해">
+        <Link className={css.nav} href={`/year?y=${y - 1}`} aria-label={L("이전 해", "Previous year")}>
           ‹
         </Link>
         <h1 className={css.title}>
-          <b>{y}년</b>
+          <b>{L(`${y}년`, `${y}`)}</b>
         </h1>
-        <Link className={css.nav} href={`/year?y=${y + 1}`} aria-label="다음 해">
+        <Link className={css.nav} href={`/year?y=${y + 1}`} aria-label={L("다음 해", "Next year")}>
           ›
         </Link>
         {y !== Number(today.slice(0, 4)) && (
           <Link className={css.today} href="/year">
-            올해
+            {L("올해", "This year")}
           </Link>
         )}
+        {friend && <TabFriend friend={friend} />}
       </header>
 
       <div className={css.months}>
@@ -86,13 +92,13 @@ export default function YearView() {
               key={key}
               href={`/?m=${key}`}
               className={`${css.month} ${key === thisMonth ? css.current : ""}`}
-              aria-label={`${y}년 ${mi + 1}월`}
+              aria-label={yearMonth(y, mi)}
             >
-              <h2 className={css.monthName}>{mi + 1}월</h2>
+              <h2 className={css.monthName}>{monthName(mi)}</h2>
               <div className={css.grid}>
-                {WEEKDAYS.map((w, i) => (
+                {weekdays().map((w, i) => (
                   <span key={w} className={`${css.wd} ${i === 0 ? css.sun : i === 6 ? css.sat : ""}`}>
-                    {w}
+                    {L(w, w[0])}
                   </span>
                 ))}
                 {monthGrid(y, mi).map((d, i) => {

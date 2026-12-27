@@ -3,18 +3,22 @@ import type { InkPoint, Stroke } from "./types";
 
 const avg = (a: number, b: number) => (a + b) / 2;
 
+const at = (x: number, y: number) => `${x.toFixed(2)},${y.toFixed(2)}`;
+
+/**
+ * A smooth closed line around the outline: curves from midpoint to midpoint, bent by the points between.
+ * Every curve names its own control point. (The shorter `T` takes it from the curve before, so rounding
+ * adds up along the line: its edges come out rough, and tremble while the stroke is still growing.)
+ */
 function toPath(pts: number[][]): string {
   const len = pts.length;
   if (len === 0) return "";
-  if (len < 4) return `M${pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("L")}Z`;
-  let a = pts[0];
-  let b = pts[1];
-  const c = pts[2];
-  let d = `M${a[0].toFixed(1)},${a[1].toFixed(1)} Q${b[0].toFixed(1)},${b[1].toFixed(1)} ${avg(b[0], c[0]).toFixed(1)},${avg(b[1], c[1]).toFixed(1)} T`;
-  for (let i = 2; i < len - 1; i++) {
-    a = pts[i];
-    b = pts[i + 1];
-    d += `${avg(a[0], b[0]).toFixed(1)},${avg(a[1], b[1]).toFixed(1)} `;
+  if (len < 4) return `M${pts.map((p) => at(p[0], p[1])).join("L")}Z`;
+  let d = `M${at(pts[0][0], pts[0][1])}`;
+  for (let i = 1; i < len - 1; i++) {
+    const [x, y] = pts[i];
+    const n = pts[i + 1];
+    d += `Q${at(x, y)} ${at(avg(x, n[0]), avg(y, n[1]))}`;
   }
   return d + "Z";
 }

@@ -1,8 +1,13 @@
+import { L } from "./lang";
 import type { Entry } from "./types";
 
 // "새벽 5시", "3시 반", "오후 2시 30분", "14:30", "저녁 7:00" ... ("3시간" is not a time)
 const TIME_RE =
   /(새벽|오전|아침|낮|점심|오후|저녁|밤)?\s*(?:(\d{1,2})\s*시(?!간)(?:\s*(반)|\s*(\d{1,2})\s*분)?|(\d{1,2}):(\d{2}))/;
+
+// "3pm", "3:30 p.m.", "at 11 am", "noon", "midnight", "dentist at 3", "7 o'clock" ... (either language, whichever is on screen)
+const ENGLISH_RE =
+  /(?:\bat\s+)?\b(?:(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b\.?|(noon|midnight)\b|(\d{1,2})\s*o['’]?clock\b)|(?:^at\s+(\d{1,2})(?=\s|$)|\bat\s+(\d{1,2})(?=\s*(?:$|[,.;!]|(?:with|for|in)\b)))(?!\s*[:\d])/i;
 
 export interface ParsedTime {
   minutes: number;
@@ -31,7 +36,20 @@ function toHour24(q: string | undefined, h: number): number {
   }
 }
 
+function parseEnglish(text: string): ParsedTime | null {
+  const m = ENGLISH_RE.exec(text);
+  if (!m) return null;
+  if (m[4]) return { minutes: m[4].toLowerCase() === "noon" ? 720 : 0, match: m[0] };
+  const h = Number(m[1] ?? m[5] ?? m[6] ?? m[7]);
+  const min = Number(m[2] ?? 0);
+  if (min > 59 || h > (m[1] ? 12 : 24) || (m[1] && h === 0)) return null;
+  const hour = m[3] ? (h % 12) + (m[3].toLowerCase() === "p" ? 12 : 0) : toHour24(undefined, h);
+  return { minutes: hour * 60 + min, match: m[0] };
+}
+
 export function parseTime(text: string): ParsedTime | null {
+  const english = parseEnglish(text);
+  if (english) return english;
   const m = TIME_RE.exec(text);
   if (!m) return null;
   const q = m[1];
@@ -41,10 +59,12 @@ export function parseTime(text: string): ParsedTime | null {
   return { minutes: toHour24(q, h) * 60 + min, match: m[0] };
 }
 
+/** "15:30" / "3:30pm" */
 export function formatMinutes(total: number): string {
   const h = Math.floor(total / 60) % 24;
   const m = total % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  const half = `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
+  return L(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`, half);
 }
 
 /** Timed entries first in time order, then the rest in their current (page) order. */

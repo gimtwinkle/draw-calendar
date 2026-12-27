@@ -1,0 +1,65 @@
+.bar {
+  position: relative;
+  z-index: 2; /* over a design theme's drawings */
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 8px 2px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bar::-webkit-scrollbar {
+  display: none;
+}
+
+.bar button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bar .all {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+/* which schedule: the phone's own list opens */
+.which {
+  appearance: none;
+  flex: none;
+  max-width: 45vw;
+  height: 36px;
+  padding: 0 30px 0 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 999px;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--ink) 50%) right 17px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--ink) 50%) right 12px center / 5px 5px no-repeat,
+    var(--accent-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px; /* smaller, and iOS zooms in */
+  font-weight: 700;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}

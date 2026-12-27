@@ -1,3 +1,5 @@
+import { L } from "./lang";
+
 /**
  * Period schedules: one title over a run of days (겨울방학 12/22–12/31), made by dragging
  * across the days on the month page and drawn there as a bar across them.
@@ -15,12 +17,42 @@ export interface Period {
 }
 
 export const PERIOD_COLORS: { key: PeriodColor; label: string }[] = [
-  { key: "peach", label: "살구" },
-  { key: "yellow", label: "노랑" },
-  { key: "mint", label: "민트" },
-  { key: "blue", label: "하늘" },
-  { key: "purple", label: "보라" },
-  { key: "gray", label: "회색" },
+  {
+    key: "peach",
+    get label() {
+      return L("살구", "Peach");
+    },
+  },
+  {
+    key: "yellow",
+    get label() {
+      return L("노랑", "Yellow");
+    },
+  },
+  {
+    key: "mint",
+    get label() {
+      return L("민트", "Mint");
+    },
+  },
+  {
+    key: "blue",
+    get label() {
+      return L("하늘", "Sky blue");
+    },
+  },
+  {
+    key: "purple",
+    get label() {
+      return L("보라", "Purple");
+    },
+  },
+  {
+    key: "gray",
+    get label() {
+      return L("회색", "Gray");
+    },
+  },
 ];
 
 /** The bar's color (the brand's tag colors, in globals.css). */

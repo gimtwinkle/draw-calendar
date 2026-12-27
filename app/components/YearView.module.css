@@ -1,6 +1,6 @@
 .wrap {
   min-height: 100dvh;
-  padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+  padding: calc(8px + var(--safe-top)) max(8px, env(safe-area-inset-right))
     calc(16px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   max-width: 1200px;
   margin: 0 auto;
@@ -148,4 +148,46 @@
   border-radius: 50%;
   background: var(--ink);
   z-index: -1;
+}
+
+/* 날짜숲 (see globals.css and ForestDecor) */
+:global(html[data-theme^="forest"]) .wrap {
+  position: relative;
+  max-width: none;
+  padding-inline: max(14px, calc((100% - 1200px) / 2));
+  padding-bottom: calc(var(--woods) + 24px);
+}
+
+:global(html[data-theme^="forest"]) .month {
+  border-color: var(--edge);
+}
+
+:global(html[data-theme^="forest"]) .current {
+  border-color: var(--accent);
+}
+
+:global(html[data-theme="forest-ebu"]) .header {
+  position: relative;
+  align-items: flex-end;
+  height: calc(268 * var(--u));
+  margin-bottom: 10px;
+  padding: 0 0 calc(56 * var(--u)) calc(60 * var(--u));
+}
+
+:global(html[data-theme="forest-wari"]) .wrap {
+  padding-top: calc(16px + var(--safe-top));
+}
+
+:global(html[data-theme="forest-wari"]) .header {
+  position: relative;
+  margin: 0 calc(240 * var(--u)) calc(150 * var(--u)) 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--pill);
+}
+
+@media (min-width: 700px) {
+  :global(html[data-theme="forest-ebu"]) .header {
+    padding-bottom: 52px;
+  }
 }

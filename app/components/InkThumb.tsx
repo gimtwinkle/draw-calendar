@@ -6,6 +6,7 @@ import { packInk } from "../lib/inkLayout";
 import type { Stroke } from "../lib/types";
 import css from "./MonthView.module.css";
 import PencilGrain, { PENCIL_FILTER } from "./PencilGrain";
+import { L } from "../lib/lang";
 
 /** Smallest a line of handwriting may get, in keyword-text sizes; below this it's clipped instead. */
 const MIN_LINE_EM = 1;
@@ -70,8 +71,8 @@ export default function InkThumb({ strokes }: { strokes: Stroke[] }) {
 
   if (fit?.label) {
     return (
-      <div ref={boxRef} className={css.inkLabel}>
-        ✎ 손글씨 있음
+      <div ref={boxRef} className={css.inkLabel} data-ink>
+        {L("✎ 손글씨 있음", "✎ Handwriting")}
       </div>
     );
   }
@@ -106,8 +107,9 @@ export default function InkThumb({ strokes }: { strokes: Stroke[] }) {
   return (
     <div
       ref={boxRef}
+      data-ink
       className={`${css.inkThumb} ${fit?.cutRight ? css.cutRight : ""} ${fit?.cutBottom ? css.cutBottom : ""}`}
-      aria-label="손글씨"
+      aria-label={L("손글씨", "Handwriting")}
     >
       {fit && (
         <svg viewBox={`0 0 ${packed.width} ${packed.height}`} style={{ width: fit.w, height: fit.h }} aria-hidden>

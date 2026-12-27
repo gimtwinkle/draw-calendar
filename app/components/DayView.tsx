@@ -5,11 +5,11 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addDays, dayTitle, fromKey } from "../lib/dates";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { addDays, dayTitle, fromKey, monthName } from "../lib/dates";
 import { useNavGestures } from "../lib/gestures";
 import { hitsStroke, strokePath } from "../lib/ink";
-import { getPhone, useIsPad, useIsTouch } from "../lib/device";
+import { getPad, getTouch, getPhone, useIsPad, useIsPhone, useIsTouch } from "../lib/device";
 import { myId, myName, useMyName } from "../lib/me";
 import { isShared, memberName, useAccount, useIsShared } from "../lib/account";
 import { knownPos, watchCalendar, type RemoteChange } from "../lib/remote";
@@ -26,7 +26,7 @@ import {
   savePhoto,
 } from "../lib/store";
 import { shrinkPhoto } from "../lib/photo";
-import { shiftOf, type Shifts } from "../lib/shift";
+import { NO_SHIFTS, shiftsOn } from "../lib/shift";
 import { periodBg, periodsOn, type Period } from "../lib/period";
 import { annEmoji, anniversariesOn, type Anniversary } from "../lib/anniversary";
 import { holidayName } from "../lib/holidays";
@@ -47,11 +47,12 @@ import {
   trimEntry,
   type PlannerContext,
 } from "./editor/plannerExtensions";
+import { keyboardUp, useVisibleArea } from "../lib/viewport";
+import { LiveInk } from "../lib/liveInk";
 import PencilGrain, { PENCIL_FILTER } from "./PencilGrain";
 import StylePicker from "./StylePicker";
-import Tutorial from "./Tutorial";
-import { tutorialEvent, useTutorial } from "../lib/tutorial";
 import { textStyleClass } from "./textStyles";
+import { L } from "../lib/lang";
 import css from "./DayView.module.css";
 
 type PickerTarget =
@@ -61,16 +62,31 @@ type PickerTarget =
   | { kind: "locked"; id: string }; // someone else's line
 
 const DOUBLE_TAP_MS = 350;
+/** fingers are slower and less exact than a mouse or a pencil */
+const TOUCH_DOUBLE_TAP_MS = 480;
+const TOUCH_SLOP = 48;
+/** a pencil near the page doesn't end typing this soon after a key or a tap: it's just being held */
+const HOVER_WAIT_MS = 2500;
 const ERASER_RADIUS = 16;
+/** How much of a new pressure reading counts (1: all of it, no easing). */
+const PRESSURE_EASE = 0.3;
 const SAVE_DELAY_MS = 400;
 /** 저장 next to the writing shows this long after you stop writing… */
 const FOLLOW_DELAY_MS = 700;
+/** (longer after handwriting: it shows right where the next word would go) */
+const FOLLOW_INK_DELAY_MS = 1100;
 /** …and ignores taps for this long after it shows. */
 const FOLLOW_GUARD_MS = 400;
 /** its size, and the room kept between it and the words */
 const FOLLOW_W = 80;
 const FOLLOW_H = 34;
 const FOLLOW_GAP = 18;
+/** Phones: 저장 is always in the bottom-right corner; this much above the keyboard is its place (see .cornerSave). */
+const CORNER_ROOM = 60;
+/** Phones, also on their side. Tablets have 저장 follow the writing instead, computers have ⌘/Ctrl+S. */
+const cornerSaves = () => getTouch() && (getPhone() || !getPad());
+
+const isStylus = (t: Touch) => (t as Touch & { touchType?: string }).touchType === "stylus";
 
 /** Where a line's text ends on screen (an empty line: its start). */
 function lineEnd(el: Element): { right: number; mid: number; bottom: number } {
@@ -81,6 +97,34 @@ function lineEnd(el: Element): { right: number; mid: number; bottom: number } {
   const lastRect = rects[rects.length - 1];
   if (!lastRect) return { right: box.left, mid: box.top + box.height / 2, bottom: box.bottom };
   return { right: lastRect.right, mid: (lastRect.top + lastRect.bottom) / 2, bottom: Math.max(lastRect.bottom, box.bottom) };
+}
+
+/**
+ * Where the handwriting around the last stroke ends, in page units: its row, followed to the right over
+ * whatever comes close enough (`room`) that the button would cover it.
+ */
+function inkEnd(strokes: Stroke[], room: number): { right: number; mid: number; bottom: number } | null {
+  const boxes = strokes.map((s) => {
+    const half = s.size / 2;
+    let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of s.points) {
+      l = Math.min(l, x - half);
+      r = Math.max(r, x + half);
+      t = Math.min(t, y - half);
+      b = Math.max(b, y + half);
+    }
+    return { l, t, r, b };
+  });
+  const last = boxes[boxes.length - 1];
+  if (!last) return null;
+  const mid = (last.t + last.b) / 2;
+  // the button's own height at least, so a dot or a dash still finds its row
+  const top = Math.min(last.t, mid - room / 5);
+  const bottom = Math.max(last.b, mid + room / 5);
+  const row = boxes.filter((q) => q.b > top && q.t < bottom).sort((a, b) => a.l - b.l);
+  let right = last.r;
+  for (const q of row) if (q.l < right + room) right = Math.max(right, q.r);
+  return { right, mid, bottom: Math.max(...row.filter((q) => q.l < right).map((q) => q.b)) };
 }
 
 /** How far right a line's first row of text reaches. */
@@ -126,6 +170,22 @@ function replaceContent(editor: Editor, entries: Entry[], me: string) {
     .run();
 }
 
+/**
+ * On tablets the text is only editable while it's being typed in. iPadOS Scribble takes pencil strokes
+ * for itself anywhere near an editable field, before the page sees them, so otherwise nothing gets drawn.
+ */
+function focusView(editor: Editor) {
+  if (!editor.isEditable) editor.setEditable(true, false);
+  editor.view.focus();
+}
+
+/** The pencil is here to draw: put the typing (and the keyboard) away. */
+function stopTyping(editor: Editor | null) {
+  if (!editor?.isEditable || !getPad()) return;
+  editor.view.dom.blur();
+  editor.setEditable(false, false);
+}
+
 /** Focus right now (Tiptap's focus() waits a frame, and keys typed meanwhile are lost). */
 function focusNow(editor: Editor, at: number | "end" | { from: number; to: number }) {
   const size = editor.state.doc.content.size;
@@ -136,7 +196,7 @@ function focusNow(editor: Editor, at: number | "end" | { from: number; to: numbe
         ? TextSelection.create(editor.state.doc, Math.min(at, size))
         : TextSelection.create(editor.state.doc, Math.min(at.from, size), Math.min(at.to, size));
   editor.view.dispatch(editor.state.tr.setSelection(sel));
-  editor.view.focus();
+  focusView(editor);
 }
 
 function findLine(editor: Editor, id: string): { pos: number; node: PMNode } | null {
@@ -275,11 +335,11 @@ export default function DayView() {
     if (source !== "loading") loadPeriods().then(setPeriods);
   }, [source]);
   // the day's shift mark (stamped on the month page)
-  const [shifts, setShifts] = useState<Shifts>({});
+  const [shifts, setShifts] = useState(NO_SHIFTS);
   useEffect(() => {
     if (source !== "loading") loadShifts().then(setShifts);
   }, [source]);
-  const shift = shiftOf(shifts[date]);
+  const dayShifts = shiftsOn(shifts, date);
 
   // One photo per day, above the page. Kept with the day it was loaded for, so another day's never shows.
   const [photoOf, setPhotoOf] = useState<{ day: string; data: string | null } | null>(null);
@@ -311,13 +371,6 @@ export default function DayView() {
   }, [setNotice]);
   const flashRef = useRef<Set<string>>(new Set());
   const [picker, setPicker] = useState<PickerTarget | null>(null);
-  const pickerKind = picker?.kind ?? null;
-  const hadPicker = useRef(false);
-  useEffect(() => {
-    if (pickerKind) tutorialEvent(`picker-${pickerKind}`);
-    else if (hadPicker.current) tutorialEvent("picker-close");
-    hadPicker.current = !!pickerKind;
-  }, [pickerKind]);
   const [, setTick] = useState(0);
 
   const [current, setCurrentState] = useState<{ styles: StyleKey[]; sticker: string }>({ styles: [], sticker: "⭐" });
@@ -326,10 +379,16 @@ export default function DayView() {
   const [penSticker, setPenSticker] = useState("⭐");
 
   const [eraser, setEraser] = useState(false);
+  /** the caret is on the page (타이핑 is lit) */
+  const [typing, setTyping] = useState(false);
+  const typedAt = useRef(-Infinity);
   const canDraw = useIsPad();
-  const coaching = useTutorial().active;
   const [fingerDraw, setFingerDraw] = useState(false);
-  const [live, setLive] = useState<{ pts: InkPoint[]; pen: boolean } | null>(null);
+  // the stroke being drawn (see LiveInk): never in React state, so drawing doesn't re-render the page
+  const liveCanvas = useRef<HTMLCanvasElement>(null);
+  const liveInk = useRef<LiveInk | null>(null);
+  /** the pencil is down: saving and placing 저장 wait, so they don't make the line stutter */
+  const penDown = useRef(false);
   const [undoCount, setUndoCount] = useState(0);
   const history = useRef<Stroke[][]>([]);
 
@@ -339,12 +398,15 @@ export default function DayView() {
 
   // ---------- 저장 that follows the writing ----------
   // Shows a moment after you stop writing, at the right edge in a free spot by the line you wrote
-  // (or under your last stroke), never on top of words, the top bar, the toolbar or the keyboard.
+  // (or right after your handwriting), never on top of words, the top bar, the toolbar or the keyboard.
   const [follow, setFollow] = useState<{ top: number; right: number } | null>(null);
-  /** where 저장 was tapped, for a moment of "✓ 저장됨" there */
+  /** where 저장 was tapped, for a moment of L("✓ 저장됨", "✓ Saved") there */
   const [savedAt, setSavedAt] = useState<{ top: number; right: number } | null>(null);
   // Computers save with ⌘/Ctrl+S, so the floating 저장 button is for touch screens only.
   const touch = useIsTouch();
+  const phone = useIsPhone();
+  const corner = touch && (phone || !canDraw); // (cornerSaves, for drawing the page)
+  useVisibleArea();
   const followNow = useRef(follow);
   useEffect(() => {
     followNow.current = follow;
@@ -357,7 +419,11 @@ export default function DayView() {
     lastWrite.current = what;
     setFollow(null);
     window.clearTimeout(followTimer.current);
-    followTimer.current = window.setTimeout(() => placeFollowRef.current(), FOLLOW_DELAY_MS);
+    const place = () => {
+      if (penDown.current) followTimer.current = window.setTimeout(place, FOLLOW_DELAY_MS);
+      else placeFollowRef.current();
+    };
+    followTimer.current = window.setTimeout(place, what === "ink" ? FOLLOW_INK_DELAY_MS : FOLLOW_DELAY_MS);
   }, []);
   const [pageSize, setPageSize] = useState({ w: 1000, h: 1300 });
 
@@ -371,13 +437,17 @@ export default function DayView() {
     try {
       await saveDay(dateRef.current, { entries, strokes: strokesRef.current, updatedAt: clock() });
     } catch (e) {
-      say(`서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. (${errText(e)})`);
+      say(L(`서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. (${errText(e)})`, `Couldn't save to the server. Please check your connection. (${errText(e)})`));
     }
   }, [say]);
 
   const persistSoon = useCallback(() => {
     window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => void persistNow(false), SAVE_DELAY_MS);
+    const run = () => {
+      if (penDown.current) saveTimer.current = window.setTimeout(run, SAVE_DELAY_MS);
+      else void persistNow(false);
+    };
+    saveTimer.current = window.setTimeout(run, SAVE_DELAY_MS);
   }, [persistNow]);
 
   // ---------- editor ----------
@@ -389,6 +459,19 @@ export default function DayView() {
     current: () => currentRef.current,
     flashIds: () => flashRef.current,
   }));
+
+  // The line being typed never hides under the top bar
+  const showCaret = (ed: Editor) => {
+    if (!keyboardUp() || !ed.view.hasFocus()) return;
+    const { top, bottom } = ed.view.coordsAtPos(ed.state.selection.head);
+    const edge = (topRef.current?.getBoundingClientRect().bottom ?? 0) + 40;
+    if (top < edge && window.scrollY > 0) return window.scrollBy(0, top - edge);
+    // ...nor under 저장, just above the keyboard
+    const vv = window.visualViewport;
+    if (!vv || !cornerSaves()) return;
+    const over = bottom - (vv.offsetTop + vv.height - CORNER_ROOM);
+    if (over > 0 && top - over > edge) window.scrollBy(0, over);
+  };
 
   const editor = useEditor({
     extensions: plannerExtensions(ctx),
@@ -402,40 +485,65 @@ export default function DayView() {
       entriesRef.current = docToEntries(ed.state.doc);
       if (transaction.getMeta(REMOTE)) return; // someone else's change: nothing to send back
       if (!transaction.getMeta(ALLOW_FOREIGN)) {
+        typedAt.current = performance.now();
         dirtyRef.current = true;
         setDirty(true);
         scheduleFollow("text");
-        // a line with at least two words, e.g. "3시 병원"
-        if (/\S\s+\S/.test(ed.state.doc.textBetween(0, ed.state.doc.content.size, "\n"))) tutorialEvent("typed");
       }
       persistSoon();
     },
     onTransaction: () => setTick((t) => t + 1),
     // moving the caret to another line with unsaved changes: 저장 moves along
-    onSelectionUpdate: () => {
+    onSelectionUpdate: ({ editor: ed }) => {
       if (dirtyRef.current) scheduleFollow("text");
+      showCaret(ed);
+    },
+    // Done typing: see focusView. A moment later, so the last typed letters are read first;
+    // still the active element (another app in front) means the typing goes on.
+    onBlur: ({ editor: ed }) => {
+      window.setTimeout(() => {
+        if (ed.isDestroyed || document.activeElement === ed.view.dom) return;
+        setTyping(false);
+        if (getPad()) ed.setEditable(false, false);
+      });
+    },
+    onFocus: ({ editor: ed }) => {
+      typedAt.current = performance.now();
+      setTyping(true);
+      window.setTimeout(() => !ed.isDestroyed && showCaret(ed), 600); // once the keyboard is up
     },
   });
+  useEffect(() => {
+    if (editor && canDraw && document.activeElement !== editor.view.dom) editor.setEditable(false, false);
+  }, [editor, canDraw]);
 
   const placeFollow = useCallback(() => {
     const page = pageRef.current;
     if (!page || !editor || editor.isDestroyed || !dirtyRef.current) return setFollow(null);
+    if (cornerSaves()) return setFollow(null); // always there already
+    // moved, not new: a tap on it still counts right away
+    if (!followNow.current) followShownAt.current = performance.now();
     const vv = window.visualViewport;
     const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-    // Phones: always in the bottom-right corner of what shows (above the keyboard when it is open).
-    if (getPhone()) {
-      setFollow({ top: Math.round(visibleBottom - 20 - FOLLOW_H), right: 16 });
-      followShownAt.current = performance.now();
-      return;
-    }
     const pr = page.getBoundingClientRect();
     const edge = pr.right - 10; // the button's right edge
     let top: number;
-    const last = strokesRef.current[strokesRef.current.length - 1];
-    if (lastWrite.current === "ink" && last) {
-      // just under the last stroke
-      const k = pr.width / 1000;
-      top = pr.top + Math.max(...last.points.map((p) => p[1])) * k + 8;
+    let left = edge - FOLLOW_W;
+    const k = pr.width / 1000;
+    const ink = lastWrite.current === "ink" ? inkEnd(strokesRef.current, (FOLLOW_GAP + FOLLOW_W + 8) / k) : null;
+    if (ink) {
+      // right after the handwriting (and any typed words there); no room left in the row → under its end
+      top = pr.top + ink.mid * k - FOLLOW_H / 2;
+      let end = pr.left + ink.right * k;
+      for (const el of editor.view.dom.children) {
+        const box = el.getBoundingClientRect();
+        if (el.textContent && box.bottom > top && box.top < top + FOLLOW_H) end = Math.max(end, lineEnd(el).right);
+      }
+      if (end + FOLLOW_GAP + FOLLOW_W <= edge) left = end + FOLLOW_GAP;
+      else {
+        top = pr.top + ink.bottom * k + 8;
+        left = Math.max(pr.left + 8, Math.min(pr.left + ink.right * k, edge) - FOLLOW_W);
+      }
     } else {
       // A free spot by the line being written, so it never covers words:
       // the end of this line → the line below, if that one is short → under the last line.
@@ -462,9 +570,8 @@ export default function DayView() {
     const viewBottom = visibleBottom - 76; // above the toolbar / keyboard
     setFollow({
       top: Math.round(Math.min(Math.max(top, viewTop), viewBottom - FOLLOW_H)),
-      right: Math.round(window.innerWidth - edge),
+      right: Math.round(window.innerWidth - left - FOLLOW_W),
     });
-    followShownAt.current = performance.now();
   }, [editor]);
   useEffect(() => {
     placeFollowRef.current = placeFollow;
@@ -502,9 +609,10 @@ export default function DayView() {
   // Name tags appear (or go) when the schedule becomes shared, or the name changes.
   const shared = useIsShared();
   const myNameNow = useMyName();
+  const memberNames = acct.calendars.find((c) => c.id === acct.calendarId)?.members.map((m) => m.name).join("\n");
   useEffect(() => {
     refresh();
-  }, [shared, myNameNow, refresh]);
+  }, [shared, myNameNow, memberNames, refresh]);
 
   const setCurrent = (styles: StyleKey[], sticker: string) => {
     currentRef.current = { styles, sticker };
@@ -533,7 +641,9 @@ export default function DayView() {
       setDirty(false);
       setUndoCount(0);
       // Desktop: caret on the page right away, unless the user already clicked somewhere.
+      // (Not on a tablet with a trackpad: the pencil comes first there, and typing focuses anyway.)
       if (
+        !getPad() &&
         window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
         (!document.activeElement || document.activeElement === document.body)
       ) {
@@ -600,9 +710,9 @@ export default function DayView() {
         );
         tr.setSelection(TextSelection.create(tr.doc, fix.after + 1));
         editor.view.dispatch(tr);
-        editor.view.focus();
+        focusView(editor);
       }
-      say("취소선 그은 줄 바로 아래에 정정 내용을 먼저 써 주세요.");
+      say(L("취소선 그은 줄 바로 아래에 정정 내용을 먼저 써 주세요.", "First write the correction right below the crossed-out line."));
       return;
     }
     setNotice(null);
@@ -617,7 +727,6 @@ export default function DayView() {
     setDirty(false);
     editor.commands.blur();
     setSavedFlash(true);
-    tutorialEvent("saved");
     window.setTimeout(() => {
       setSavedFlash(false);
       flashRef.current = new Set();
@@ -632,13 +741,14 @@ export default function DayView() {
       typedSinceTap.current = true; // typing between two taps means it wasn't a double tap
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        if (followNow.current) setSavedAt(followNow.current); // "✓ 저장됨" where the writing is
+        if (followNow.current) setSavedAt(followNow.current); // L("✓ 저장됨", "✓ Saved") where the writing is
         save();
         return;
       }
       const a = document.activeElement as HTMLElement | null;
       if (a && (a.isContentEditable || a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+      // (229: a Korean keyboard, already putting a letter together)
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.key.length !== 1 && e.keyCode !== 229)) return;
       if (editor) focusNow(editor, "end");
     };
     window.addEventListener("keydown", onKey);
@@ -677,8 +787,9 @@ export default function DayView() {
       return;
     }
     const now = tapClock();
-    const prev = typedSinceTap.current ? null : lastTap.current;
-    typedSinceTap.current = false;
+    // fingers: two taps are told by their touches (touchTap), not by clicks
+    const prev = typedSinceTap.current || lastPointer.current === "touch" ? null : lastTap.current;
+    if (lastPointer.current !== "touch") typedSinceTap.current = false;
     if (prev && now - prev.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 40) {
       lastTap.current = null;
       // Double tap on dragged text → restyle exactly that selection;
@@ -686,7 +797,7 @@ export default function DayView() {
       // on blank space → choose the style for what you type next.
       const hit = editor.view.posAtCoords({ left: prev.x, top: prev.y })?.pos;
       const s = prev.sel;
-      if (s && s.from !== s.to && (hit === undefined || (hit >= s.from && hit <= s.to))) openPickerFor(s);
+      if (s && s.from !== s.to && hit !== undefined && hit >= s.from && hit <= s.to) openPickerFor(s);
       else {
         const at = hit ?? editor.state.selection.from;
         openPickerFor(wordAt(editor, at, prev.x, prev.y) ?? { from: at, to: at });
@@ -696,7 +807,83 @@ export default function DayView() {
     lastTap.current = { t: now, x: e.clientX, y: e.clientY, sel: downSel.current };
     // Tapping the blank page below the text keeps writing at the end.
     if (!(e.target as HTMLElement).closest(".ProseMirror")) focusNow(editor, "end");
+    // Not editable until this tap (tablets): in case the browser didn't put the caret there itself.
+    else if (!editor.isEditable || !editor.view.hasFocus()) focusNow(editor, editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? "end");
   };
+
+  // Two taps of a finger on a blank spot. Told from the touches themselves: the keyboard opening after the first
+  // tap moves things from under the second, so what is meant is settled at the first tap.
+  // Words are left to the phone (two taps select them there): restyling a word is for the mouse.
+  const touchDown = useRef<{
+    t: number;
+    x: number;
+    y: number;
+    moved: boolean;
+    /** the second of two taps: where the first one was */
+    second: { from: number; to: number } | null;
+  } | null>(null);
+  const firstTap = useRef<{ t: number; x: number; y: number; pick: { from: number; to: number } } | null>(null);
+
+  const touchStart = (ev: TouchEvent) => {
+    const t = ev.touches[0];
+    if (!editor || ev.touches.length !== 1 || (canDraw && (fingerDraw || isStylus(t)))) {
+      touchDown.current = firstTap.current = null;
+      return;
+    }
+    const now = tapClock();
+    const [x, y] = [t.clientX, t.clientY];
+    const first = typedSinceTap.current ? null : firstTap.current;
+    const second =
+      first && now - first.t < TOUCH_DOUBLE_TAP_MS && Math.hypot(x - first.x, y - first.y) < TOUCH_SLOP
+        ? first.pick
+        : null;
+    // Settled as the finger lands, before the phone takes the second tap for something of its own.
+    if (second && ev.cancelable) ev.preventDefault();
+    touchDown.current = { t: now, x, y, moved: false, second };
+  };
+
+  const touchMove = (ev: TouchEvent) => {
+    const down = touchDown.current;
+    const t = ev.touches[0];
+    if (down && t && Math.hypot(t.clientX - down.x, t.clientY - down.y) > 12) down.moved = true;
+  };
+
+  const touchEnd = (ev: TouchEvent) => {
+    const down = touchDown.current;
+    touchDown.current = null;
+    const t = ev.changedTouches[0];
+    if (!editor || !down || ev.touches.length) return;
+    const now = tapClock();
+    const { x, y } = down;
+    // (a tap the phone took over ends as a touchcancel, and counts just the same)
+    if (now - down.t > 350 || down.moved || (t && Math.hypot(t.clientX - x, t.clientY - y) > 12)) {
+      firstTap.current = null; // held or dragged
+      return;
+    }
+    typedSinceTap.current = false;
+    if (down.second) {
+      firstTap.current = null;
+      if (ev.cancelable) ev.preventDefault(); // no click, and no selecting a word on top of this
+      openPickerFor(down.second);
+      return;
+    }
+    const at = editor.view.posAtCoords({ left: x, top: y })?.pos ?? editor.state.selection.from;
+    const word = wordAt(editor, at, x, y);
+    // (someone else's line: its words count too, for the strikethrough)
+    const pick = !word || touchesForeign(editor.state, word.from, word.to, meRef.current) ? { from: at, to: at } : null;
+    firstTap.current = pick && { t: now, x, y, pick };
+    // Tablets: editable before the tap turns into a click, so the browser opens the keyboard by itself.
+    if (!editor.isEditable) {
+      editor.setEditable(true, false);
+      window.setTimeout(() => {
+        if (!editor.isDestroyed && getPad() && !editor.view.hasFocus()) editor.setEditable(false, false);
+      }, 700);
+    }
+  };
+  const touchTap = useRef({ start: touchStart, move: touchMove, end: touchEnd });
+  useEffect(() => {
+    touchTap.current = { start: touchStart, move: touchMove, end: touchEnd };
+  });
 
   const closePicker = () => {
     const p = picker;
@@ -737,7 +924,7 @@ export default function DayView() {
         setPicker(null);
         focusNow(editor, line.pos + line.node.nodeSize + 1);
       } else addLineBelow(corrected);
-      say("취소선은 수정으로 쳐요. 바로 아래 줄에 정정 내용을 써 주세요.");
+      say(L("취소선은 수정으로 쳐요. 바로 아래 줄에 정정 내용을 써 주세요.", "Crossing out counts as a correction. Write the new text on the line below."));
     }
   };
 
@@ -761,13 +948,15 @@ export default function DayView() {
     tr.setSelection(TextSelection.create(tr.doc, at + 1));
     editor.view.dispatch(tr);
     setPicker(null);
-    editor.view.focus();
+    focusView(editor);
   };
 
   // ---------- handwriting ----------
   const drawing = useRef<{
     id: number;
     pts: InkPoint[];
+    /** when each point was drawn, in ms */
+    times: number[];
     pen: boolean;
     erase: boolean;
     erased: boolean;
@@ -781,7 +970,6 @@ export default function DayView() {
   const pen = penFor(penStyles);
 
   const setInk = (next: Stroke[]) => {
-    if (next.length > strokesRef.current.length) tutorialEvent("ink");
     strokesRef.current = next;
     setStrokes(next);
     // Handwriting is kept as it's drawn, but 저장 lights up for it just like for typing.
@@ -803,8 +991,10 @@ export default function DayView() {
     if (snap) setInk(snap);
   };
 
-  const toPage = (e: { clientX: number; clientY: number }): [number, number] => {
-    const r = pageRef.current!.getBoundingClientRect();
+  const toPage = (
+    e: { clientX: number; clientY: number },
+    r = pageRef.current!.getBoundingClientRect(),
+  ): [number, number] => {
     const k = 1000 / r.width;
     return [(e.clientX - r.left) * k, (e.clientY - r.top) * k];
   };
@@ -820,16 +1010,23 @@ export default function DayView() {
     downAt.current = { x: e.clientX, y: e.clientY };
     if (editor) downSel.current = { from: editor.state.selection.from, to: editor.state.selection.to };
     const isPen = e.pointerType === "pen";
-    if (!canDraw || (!isPen && !fingerDraw)) return;
+    if (!canDraw || (!isPen && !fingerDraw)) {
+      // a mouse or trackpad selects by dragging, so the text has to be editable from the start
+      if (e.pointerType === "mouse" && editor && !editor.isEditable) editor.setEditable(true, false);
+      return;
+    }
     if (e.button !== 0 && e.button !== -1) return;
+    stopTyping(editor);
     // Drawing: keep the editor from moving the caret or selecting text.
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     const [x, y] = toPage(e);
+    penDown.current = true;
     drawing.current = {
       id: e.pointerId,
       pts: [[x, y, isPen ? e.pressure || 0.5 : 0.5]],
+      times: [e.timeStamp],
       pen: isPen,
       erase: eraser,
       erased: false,
@@ -841,26 +1038,35 @@ export default function DayView() {
       pushHistory();
       eraseAt(x, y);
     } else {
-      setLive({ pts: drawing.current.pts.slice(), pen: isPen });
+      liveInk.current?.begin(drawing.current.pts, drawing.current.times, isPen, pen);
     }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     const cur = drawing.current;
+    // a pencil hovering over the page (newer iPads) is about to draw
+    if (!cur && e.pointerType === "pen" && performance.now() - typedAt.current > HOVER_WAIT_MS) stopTyping(editor);
     if (!cur || cur.id !== e.pointerId) return;
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
+    const box = pageRef.current!.getBoundingClientRect();
     for (const ev of events.length ? events : [e.nativeEvent]) {
-      const [x, y] = toPage(ev);
+      const [x, y] = toPage(ev, box);
       if (cur.erase) eraseAt(x, y);
-      else cur.pts.push([x, y, cur.pen ? ev.pressure || 0.5 : 0.5]);
+      else {
+        // The pencil's pressure trembles (and is 0 now and then): eased, or the line's edges come out rough.
+        const was = cur.pts[cur.pts.length - 1][2];
+        cur.pts.push([x, y, cur.pen ? was + ((ev.pressure || was) - was) * PRESSURE_EASE : 0.5]);
+        cur.times.push(ev.timeStamp);
+      }
     }
-    if (!cur.erase) setLive({ pts: cur.pts.slice(), pen: cur.pen });
+    if (!cur.erase) liveInk.current?.draw();
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
     const cur = drawing.current;
     if (!cur || cur.id !== e.pointerId) return;
     drawing.current = null;
+    penDown.current = false;
     const now = tapClock();
     const isTap = now - cur.t < 300 && Math.hypot(e.clientX - cur.x, e.clientY - cur.y) < 10;
     const prevTap = lastInkTap.current;
@@ -872,7 +1078,7 @@ export default function DayView() {
       Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 40
     ) {
       // Double tap → choose the pen. The first tap's dot (or sticker) is taken back.
-      setLive(null);
+      liveInk.current?.clear();
       if (cur.erase && !cur.erased) {
         history.current.pop();
         setUndoCount(history.current.length);
@@ -894,7 +1100,6 @@ export default function DayView() {
       }
       return;
     }
-    setLive(null);
     const stroke: Stroke =
       isTap && penStyles.includes("sticker")
         ? { id: newId(), points: [cur.pts[0]], color: "#000", size: STAMP_SIZE, sticker: penSticker }
@@ -904,6 +1109,11 @@ export default function DayView() {
     if (isTap) lastInkTap.current = { t: now, x: e.clientX, y: e.clientY, strokeId: stroke.id };
   };
 
+  // The finished stroke is in the <svg> now: off the canvas with it.
+  useLayoutEffect(() => {
+    if (!penDown.current) liveInk.current?.settle();
+  }, [strokes]);
+
   // iOS Safari scrolls on stylus drags unless the touch itself is cancelled.
   const fingerDrawRef = useRef(fingerDraw);
   useEffect(() => {
@@ -912,23 +1122,38 @@ export default function DayView() {
   useEffect(() => {
     const el = pageRef.current;
     if (!el) return;
+    const ink = liveCanvas.current ? new LiveInk(liveCanvas.current, el) : null;
+    liveInk.current = ink;
     const block = (ev: TouchEvent) => {
-      const stylus = Array.from(ev.touches).some(
-        (t) => (t as Touch & { touchType?: string }).touchType === "stylus",
-      );
+      const stylus = Array.from(ev.touches).some(isStylus);
       if (stylus || fingerDrawRef.current) ev.preventDefault();
     };
     el.addEventListener("touchstart", block, { passive: false });
     el.addEventListener("touchmove", block, { passive: false });
+    const tapStart = (ev: TouchEvent) => touchTap.current.start(ev);
+    const tapEnd = (ev: TouchEvent) => touchTap.current.end(ev);
+    const tapMove = (ev: TouchEvent) => touchTap.current.move(ev);
+    el.addEventListener("touchstart", tapStart, { passive: false });
+    el.addEventListener("touchmove", tapMove, { passive: true });
+    el.addEventListener("touchend", tapEnd, { passive: false });
+    el.addEventListener("touchcancel", tapEnd);
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width > 0) setPageSize({ w: width, h: height });
+      // sized ahead, so the first stroke doesn't wait for it
+      if (width > 0 && getPad() && !penDown.current) ink?.fit();
     });
     ro.observe(el);
     return () => {
       el.removeEventListener("touchstart", block);
       el.removeEventListener("touchmove", block);
+      el.removeEventListener("touchstart", tapStart);
+      el.removeEventListener("touchmove", tapMove);
+      el.removeEventListener("touchend", tapEnd);
+      el.removeEventListener("touchcancel", tapEnd);
       ro.disconnect();
+      ink?.clear();
+      liveInk.current = null;
     };
   }, []);
 
@@ -938,7 +1163,6 @@ export default function DayView() {
   useNavGestures({
     disabled: () => !valid || fingerDrawRef.current || drawing.current !== null,
     onSwipe: (dir) => {
-      tutorialEvent("swipe-day");
       router.push(`/day/${addDays(date, dir === "up" || dir === "left" ? 1 : -1)}`);
     },
     onPinchIn: () => router.push(`/?m=${date.slice(0, 7)}`),
@@ -954,8 +1178,8 @@ export default function DayView() {
   if (!valid) {
     return (
       <main className={css.empty}>
-        <p>날짜를 찾을 수 없어요.</p>
-        <Link href="/">달력으로</Link>
+        <p>{L("날짜를 찾을 수 없어요.", "There's no such day.")}</p>
+        <Link href="/">{L("달력으로", "To the calendar")}</Link>
       </main>
     );
   }
@@ -989,7 +1213,7 @@ export default function DayView() {
       setPhotoOf({ day: date, data });
       await savePhoto(date, data);
     } catch (err) {
-      say(`사진을 넣지 못했어요. ${errText(err)}`);
+      say(L(`사진을 넣지 못했어요. ${errText(err)}`, `Couldn't add the photo. ${errText(err)}`));
     } finally {
       setPhotoBusy(false);
     }
@@ -1000,7 +1224,7 @@ export default function DayView() {
     try {
       await savePhoto(date, null);
     } catch (err) {
-      say(`사진을 지우지 못했어요. ${errText(err)}`);
+      say(L(`사진을 지우지 못했어요. ${errText(err)}`, `Couldn't delete the photo. ${errText(err)}`));
     }
   };
 
@@ -1009,30 +1233,32 @@ export default function DayView() {
       {/* The header and the anniversary row stay on top while the page scrolls. */}
       <div className={css.top} ref={topRef}>
         <header className={css.header}>
-          <Link className={css.back} href={`/?m=${month}&w=${date}`} data-tut="back">
-            ‹ {Number(month.slice(5))}월
+          <Link className={css.back} href={`/?m=${month}&w=${date}`}>
+            ‹ {monthName(Number(month.slice(5)) - 1, true)}
           </Link>
           <div className={css.titleBox}>
-            <Link className={css.dayNav} href={`/day/${addDays(date, -1)}`} aria-label="전날">
+            <Link className={css.dayNav} href={`/day/${addDays(date, -1)}`} aria-label={L("전날", "Previous day")}>
               ‹
             </Link>
             <h1 className={css.title}>{dayTitle(date)}</h1>
-            <Link className={css.dayNav} href={`/day/${addDays(date, 1)}`} aria-label="다음날">
+            <Link className={css.dayNav} href={`/day/${addDays(date, 1)}`} aria-label={L("다음날", "Next day")}>
               ›
             </Link>
           </div>
           <button type="button" className={css.annAdd} onClick={() => setAnnOpen(true)} data-ui>
-            🎉 기념일
+            {L("🎉 기념일", "🎉 Special day")}
           </button>
         </header>
 
-        {(shift || holidayName(date) || anniversariesOn(anns, date).length > 0 || periodsOn(periods, date).length > 0) && (
+        {(dayShifts.length > 0 || holidayName(date) || anniversariesOn(anns, date).length > 0 || periodsOn(periods, date).length > 0) && (
           <div className={css.dayInfo} data-ui>
-            {shift && (
-              <span className={css.period} style={{ background: shift.color }}>
-                {shift.label}
+            {dayShifts.map((s) => (
+              <span key={s.userId ?? ""} className={css.period} style={{ background: s.bg }}>
+                {/* sharing: whose it is */}
+                {isShared() && s.userId && <small>{memberName(s.userId) ?? "?"} </small>}
+                {s.label}
               </span>
-            )}
+            ))}
             {holidayName(date) && <span className={css.holiday}>{holidayName(date)}</span>}
             {periodsOn(periods, date).map((p) => (
               <span key={p.id} className={css.period} style={{ background: periodBg(p.color) }}>
@@ -1046,7 +1272,7 @@ export default function DayView() {
             {anniversariesOn(anns, date).map((a) => (
               <button key={a.id} type="button" className={css.ann} onClick={() => setAnnOpen(true)}>
                 {annEmoji(a.kind)} {a.title}
-                {a.calendar === "lunar" && <small> 음력</small>}
+                {a.calendar === "lunar" && <small> {L("음력", "lunar")}</small>}
               </button>
             ))}
           </div>
@@ -1055,7 +1281,7 @@ export default function DayView() {
 
       {/* the day's photo (one at most): tap to see it whole, change it or take it off */}
       {photo && (
-        <button type="button" className={css.photo} onClick={() => setPhotoOpen(true)} data-ui aria-label="사진 크게 보기">
+        <button type="button" className={css.photo} onClick={() => setPhotoOpen(true)} data-ui aria-label={L("사진 크게 보기", "See the photo large")}>
           {/* eslint-disable-next-line @next/next/no-img-element -- the day's own photo, a data URL */}
           <img src={photo} alt="" />
         </button>
@@ -1063,7 +1289,7 @@ export default function DayView() {
 
       <div
         ref={pageRef}
-        className={`${css.page} ${fingerDraw ? css.drawMode : ""} ${eraser ? css.eraseMode : ""} ${coaching ? css.withCoach : ""}`}
+        className={`${css.page} ${fingerDraw ? css.drawMode : ""} ${eraser ? css.eraseMode : ""}`}
         // fills the rest of the screen (no scrolling on an empty page), taller when the handwriting needs it
         style={{ minHeight: `${minPageHeight}px` }}
         onClick={onPageClick}
@@ -1085,25 +1311,15 @@ export default function DayView() {
             {highlighters.map((s) => (
               <InkPath key={s.id} s={s} />
             ))}
-            {live && pen.highlighter && (
-              <path d={strokePath(live.pts, { ...pen, pen: live.pen }, false)} fill={pen.color} />
-            )}
           </g>
           {inks.map((s) => (
             <InkPath key={s.id} s={s} />
           ))}
-          {live && !pen.highlighter && (
-            <path
-              d={strokePath(live.pts, { ...pen, pen: live.pen }, false)}
-              fill={pen.color}
-              opacity={pen.pencil ? 0.75 : undefined}
-              filter={pen.pencil ? PENCIL_FILTER : undefined}
-            />
-          )}
         </svg>
+        <canvas ref={liveCanvas} className={css.liveInk} aria-hidden />
       </div>
 
-      <div className={css.toolbar} data-ui>
+      <div className={`${css.toolbar} ${corner && !canDraw ? css.toolbarLeft : ""}`} data-ui>
         {/* 사진: one per day */}
         <button
           type="button"
@@ -1111,15 +1327,15 @@ export default function DayView() {
           onPointerDown={(ev) => ev.preventDefault()}
           onClick={() => (photo ? setPhotoOpen(true) : photoInput.current?.click())}
           disabled={photoBusy}
-          aria-label={photo ? "사진 보기" : "사진 넣기"}
-          title={photo ? "사진 보기" : "사진 넣기 (하루에 한 장)"}
+          aria-label={photo ? L("사진 보기", "See the photo") : L("사진 넣기", "Add a photo")}
+          title={photo ? L("사진 보기", "See the photo") : L("사진 넣기 (하루에 한 장)", "Add a photo (one a day)")}
         >
           {/* a camera */}
           <svg className={css.toolIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
             <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" />
             <circle cx="12" cy="12.5" r="3.4" />
           </svg>
-          <span className={css.toolLabel}>{photoBusy ? "넣는 중…" : "사진"}</span>
+          <span className={css.toolLabel}>{photoBusy ? L("넣는 중…", "Adding…") : L("사진", "Photo")}</span>
         </button>
         <input
           ref={photoInput}
@@ -1138,11 +1354,11 @@ export default function DayView() {
             // keep the caret / selection (and the phone keyboard) where it is
             onPointerDown={(ev) => ev.preventDefault()}
             onClick={() => sel && openPickerFor({ from: sel.from, to: sel.to })}
-            title={chipRange ? "선택한 글씨 스타일" : "앞으로 쓸 글씨 스타일"}
+            title={chipRange ? L("선택한 글씨 스타일", "Style of the selected words") : L("앞으로 쓸 글씨 스타일", "Style of what you write next")}
           >
-            <span className={textStyleClass(chipStyles)}>가</span>
+            <span className={textStyleClass(chipStyles)}>{L("가", "A")}</span>
             <span className={css.styleChipLabel}>
-              {chipRange ? "선택: " : ""}
+              {chipRange ? L("선택: ", "Selected: ") : ""}
               {styleLabel(chipStyles.filter((s) => s !== "sticker"))}
             </span>
           </button>
@@ -1151,43 +1367,80 @@ export default function DayView() {
         <>
         <button
           type="button"
+          className={`${css.tool} ${typing ? css.on : ""}`}
+          // keep the caret where it is until the click decides
+          onPointerDown={(ev) => ev.preventDefault()}
+          onClick={() => {
+            if (!editor) return;
+            if (editor.view.hasFocus()) return stopTyping(editor);
+            setFingerDraw(false); // or the next tap would draw instead of moving the caret
+            setEraser(false);
+            focusNow(editor, "end");
+          }}
+          aria-pressed={typing}
+          title={L("키보드로 쓰기 (빈 곳을 손가락으로 눌러도 돼요)", "Type with the keyboard (or tap an empty spot)")}
+        >
+          ⌨︎<span className={css.toolLabel}>{L("타이핑", "Type")}</span>
+        </button>
+        <button
+          type="button"
           className={css.tool}
           onClick={() => setPicker({ kind: "pen" })}
-          aria-label="펜 스타일"
-          title="펜 스타일"
+          aria-label={L("펜 스타일", "Pen style")}
+          title={L("펜 스타일", "Pen style")}
         >
           <span
             className={css.penDot}
             style={{ background: pen.color, width: pen.highlighter ? 18 : 10, opacity: pen.highlighter ? 0.7 : 1 }}
           />
-          <span className={css.toolLabel}>펜</span>
+          <span className={css.toolLabel}>{L("펜", "Pen")}</span>
         </button>
         <button
           type="button"
           className={`${css.tool} ${fingerDraw ? css.on : ""}`}
-          data-tut="draw"
-          onClick={() => setFingerDraw((v) => !v)}
+          onClick={() => {
+            if (!fingerDraw) stopTyping(editor);
+            setFingerDraw((v) => !v);
+          }}
           aria-pressed={fingerDraw}
-          title="손가락·마우스로 필기 (펜슬은 항상 필기)"
+          title={L("손가락·마우스로 필기 (펜슬은 항상 필기)", "Draw with a finger or the mouse (the pencil always draws)")}
         >
-          ✍︎<span className={css.toolLabel}>손필기</span>
+          ✍︎<span className={css.toolLabel}>{L("손필기", "Draw")}</span>
         </button>
         <button
           type="button"
           className={`${css.tool} ${eraser ? css.on : ""}`}
           onClick={() => setEraser((v) => !v)}
           aria-pressed={eraser}
-          title="지우개"
+          title={L("지우개", "Eraser")}
         >
-          ⌫<span className={css.toolLabel}>지우개</span>
+          ⌫<span className={css.toolLabel}>{L("지우개", "Eraser")}</span>
         </button>
-        <button type="button" className={css.tool} onClick={undo} disabled={undoCount === 0} title="필기 되돌리기">
+        <button type="button" className={css.tool} onClick={undo} disabled={undoCount === 0} title={L("필기 되돌리기", "Undo drawing")}>
           ↶
         </button>
         </>
         )}
       </div>
 
+      {/* phones: always there, lit up while something isn't saved yet */}
+      {corner && !picker && (
+        <button
+          type="button"
+          className={`${css.cornerSave} ${savedFlash && !dirty ? css.cornerDone : dirty ? css.cornerDirty : ""} ${canDraw ? css.cornerHigh : ""}`}
+          onClick={() => {
+            if (dirtyRef.current) return save();
+            // nothing new: put the keyboard away and say so
+            editor?.commands.blur();
+            setSavedFlash(true);
+            window.setTimeout(() => setSavedFlash(false), 1200);
+          }}
+          onPointerDown={(e) => e.preventDefault()} // keeps the keyboard and caret where they are until it saves
+          data-ui
+        >
+          <span aria-live="polite">{savedFlash && !dirty ? L("✓ 저장됨", "✓ Saved") : L("✓ 저장", "✓ Save")}</span>
+        </button>
+      )}
       {touch && follow && dirty && !picker && (
         <button
           type="button"
@@ -1201,22 +1454,21 @@ export default function DayView() {
           }}
           onPointerDown={(e) => e.preventDefault()} // keeps the keyboard and caret where they are until it saves
           data-ui
-          data-tut="save"
         >
-          ✓ 저장
+          {L("✓ 저장", "✓ Save")}
         </button>
       )}
       {savedFlash && savedAt && !dirty && (
         <span className={css.followSaved} style={{ top: savedAt.top, right: savedAt.right }} aria-live="polite">
-          ✓ 저장됨
+          {L("✓ 저장됨", "✓ Saved")}
         </span>
       )}
 
       {picker?.kind === "pen" && (
         <StylePicker
           pen
-          title="펜 고르기"
-          subtitle="이미 그린 필기는 그대로예요. 필기하다가 두 번 톡톡 치면 언제든 이 창이 열려요."
+          title={L("펜 고르기", "Choose a pen")}
+          subtitle={L("이미 그린 필기는 그대로예요. 필기하다가 두 번 톡톡 치면 언제든 이 창이 열려요.", "What you've drawn stays as it is. Double-tap while drawing to open this any time.")}
           styles={penStyles}
           sticker={penSticker}
           onChange={(styles, sticker) => {
@@ -1229,8 +1481,12 @@ export default function DayView() {
 
       {picker?.kind === "current" && (
         <StylePicker
-          title="앞으로 쓸 글씨 (최대 2개)"
-          subtitle="이미 쓴 글씨는 그대로예요. 단어를 두 번 탭하면 그 단어만, 드래그로 선택한 뒤 두 번 탭하면 선택한 만큼만 바뀌어요."
+          title={L("앞으로 쓸 글씨 (최대 2개)", "What you write next (up to 2)")}
+          subtitle={
+            getTouch()
+              ? L("이미 쓴 글씨는 그대로예요. 지금부터 쓰는 글씨만 바뀌어요.", "Words already written stay the same. Only what you write from now on changes.")
+              : L("이미 쓴 글씨는 그대로예요. 단어를 두 번 클릭하면 그 단어만, 드래그로 선택한 뒤 두 번 클릭하면 선택한 만큼만 바뀌어요.", "Words already written stay the same. Double-click a word to change just that word, or select some and double-click to change those.")
+          }
           styles={current.styles}
           sticker={current.sticker}
           onChange={setCurrent}
@@ -1242,7 +1498,7 @@ export default function DayView() {
 
       {picker?.kind === "range" && rangeInfo && (
         <StylePicker
-          title="선택한 글씨 (최대 2개)"
+          title={L("선택한 글씨 (최대 2개)", "Selected words (up to 2)")}
           styles={rangeInfo.styles}
           sticker={rangeInfo.sticker ?? current.sticker}
           onChange={(styles, sticker) => restyleRange(picker.from, picker.to, styles, sticker)}
@@ -1254,7 +1510,7 @@ export default function DayView() {
 
       {picker?.kind === "locked" && lockedLine && isForeign(lockedLine.node, me) && (
         <StylePicker
-          title="다른 사람이 쓴 줄"
+          title={L("다른 사람이 쓴 줄", "Someone else's line")}
           styles={[]}
           sticker="⭐"
           locked
@@ -1282,7 +1538,7 @@ export default function DayView() {
       {photoOpen && photo && (
         <div className={css.photoView} onClick={() => setPhotoOpen(false)} data-nogesture data-ui>
           {/* eslint-disable-next-line @next/next/no-img-element -- the day's own photo, a data URL */}
-          <img src={photo} alt={`${dayTitle(date)} 사진`} onClick={(e) => e.stopPropagation()} />
+          <img src={photo} alt={L(`${dayTitle(date)} 사진`, `Photo of ${dayTitle(date)}`)} onClick={(e) => e.stopPropagation()} />
           <div className={css.photoActions} onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
@@ -1291,18 +1547,17 @@ export default function DayView() {
                 photoInput.current?.click();
               }}
             >
-              바꾸기
+              {L("바꾸기", "Replace")}
             </button>
             <button type="button" className={css.photoRemove} onClick={removePhoto}>
-              지우기
+              {L("지우기", "Delete")}
             </button>
             <button type="button" onClick={() => setPhotoOpen(false)}>
-              닫기
+              {L("닫기", "Close")}
             </button>
           </div>
         </div>
       )}
-      <Tutorial page="day" overSheet={!!picker} />
       <NameSetup />
     </main>
   );

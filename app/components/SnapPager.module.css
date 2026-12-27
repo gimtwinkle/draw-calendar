@@ -1,32 +1,27 @@
-/* pages up and down, one at a time, snapping into place */
+/* pages up and down, one at a time (moved by SnapPager.tsx, not by scrolling) */
 .pager {
   flex: 1;
   min-height: 0;
+  position: relative;
+  overflow: hidden;
+  overflow: clip; /* nothing (a focused link) can scroll it either */
+  touch-action: none;
+}
+
+/* three pages, each as tall as the box; at home the middle one shows */
+.track {
+  height: 100%;
   display: grid;
   grid-auto-rows: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scroll-snap-type: y mandatory;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* something is being dragged across the days (see rangeDrag.ts): hold the pages still */
-:global(html[data-dragging]) .pager {
-  overflow-y: hidden;
-}
-
-.pager::-webkit-scrollbar {
-  display: none;
+  transform: translateY(-100%);
+  will-change: transform;
 }
 
 .slot {
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
 }
 
 .slot > * {
