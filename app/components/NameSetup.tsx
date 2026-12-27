@@ -9,15 +9,13 @@ import css from "./NameSetup.module.css";
 /**
  * Choose the name shown before every line you write.
  * Writing alone needs no name, so this only comes up once the schedule is shared
- * (or `force`: joining someone's schedule), when inviting, and to change it.
+ * (on the month page StartSteps asks for it), when inviting, and to change it.
  */
 export default function NameSetup({
-  force = false,
   change,
   onDone,
   onCancel,
 }: {
-  force?: boolean;
   /** also with a name already chosen: to change it, or to look at it once more before inviting */
   change?: "rename" | "invite";
   /** (the name shows already; the promise is about keeping it in the account) */
@@ -27,7 +25,7 @@ export default function NameSetup({
   const name = useMyName();
   const shared = useIsShared();
   const [draft, setDraft] = useState(change ? (name ?? "") : "");
-  if (!change && (name !== null || !(force || shared))) return null; // already chosen, still unknown, or not needed yet
+  if (!change && (name !== null || !shared)) return null; // already chosen, still unknown, or not needed yet
 
   const v = draft.trim().slice(0, 10);
   const color = authorColor(myId());

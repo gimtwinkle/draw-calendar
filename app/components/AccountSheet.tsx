@@ -6,7 +6,6 @@ import {
   bringLocal,
   createInviteLink,
   errText,
-  leaveLocal,
   makeCalendar,
   removeCalendar,
   renameCalendar,
@@ -182,42 +181,15 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
           </button>
         </div>
 
-        {!!acct.left && cal && (
-          <section className={`${css.section} ${css.left}`}>
-            <h3>{L("이 기기에만 있는 내용이 있어요", "Some things are only on this device")}</h3>
-            <p className={picker.subtitle}>
-              {L(
-                `로그인하기 전에 이 기기에 쓴 내용(${acct.left}개)을 ‘${cal.name}’에 합칠까요? 이미 있는 내용은 그대로 두고 더하기만 해요.`,
-                `Add what you wrote here before signing in (${acct.left}) to “${cal.name}”? Nothing already there changes.`,
-              )}
-              {cal.members.length > 1 && L(" 함께 쓰는 사람에게도 보여요.", " The people you share it with will see it too.")}
-            </p>
-            <div className={css.leftRow}>
-              <button type="button" className={css.leave} disabled={busy} onClick={() => run(leaveLocal)}>
-                {L("합치지 않기", "Don't add")}
-              </button>
-              <button type="button" className={css.bring} disabled={busy} onClick={() => run(bringLocal)}>
-                {busy ? L("합치는 중…", "Adding…") : L("합치기", "Add them")}
-              </button>
-            </div>
-          </section>
+        {/* not answered when it was asked (StartSteps) */}
+        {!!acct.left && !acct.askLeft && cal && (
+          <div className={css.leftRow}>
+            <span>{L(`이 기기에만 있는 내용 ${acct.left}개`, `Only on this device: ${acct.left}`)}</span>
+            <button type="button" className={css.rename} disabled={busy} onClick={() => run(bringLocal)}>
+              {busy ? L("합치는 중…", "Adding…") : L(`‘${cal.name}’에 합치기`, `Add to “${cal.name}”`)}
+            </button>
+          </div>
         )}
-
-        <section className={css.section}>
-          <h3>{L("다른 기기에서 이어 쓰기", "Carry on from another device")}</h3>
-          <p className={picker.subtitle}>
-            {L(
-              <>
-                다른 폰·패드·컴퓨터에서 whatev를 열고 <b>지금과 같은 계정</b>으로 로그인하면 이 스케줄이 그대로 보여요. 한쪽에서
-                쓰면 다른 쪽에도 바로 나타나요.
-              </>,
-              <>
-                Open whatev on another phone, tablet or computer and sign in with <b>this same account</b>. What you write on one
-                shows up on the other right away.
-              </>,
-            )}
-          </p>
-        </section>
 
         <section className={css.section}>
           <h3>{L("그룹", "Groups")}</h3>
@@ -283,21 +255,23 @@ export default function AccountSheet({ onClose, returnTo }: { onClose?: () => vo
                 />
               )}
             </div>
-            <p className={picker.subtitle}>
-              {push === "install"
-                ? L("아이폰·아이패드에서는 앱으로 설치한 뒤에 켤 수 있어요. 메뉴의 ‘앱으로 설치’를 눌러 보세요.", "On iPhone and iPad this works once whatev is installed. See “Install the app” in the menu.")
-                : push === "blocked"
-                  ? L("이 기기의 설정에서 whatev 알림이 꺼져 있어요. 설정에서 알림을 허용해 주세요.", "Notifications for whatev are off in this device's settings. Allow them there first.")
-                  : push === "unsupported"
-                    ? L("이 브라우저에서는 알림을 받을 수 없어요.", "This browser can't show notifications.")
-                    : L("함께 쓰는 사람이 새 일정을 쓰면 이 기기로 알려줘요.", "This device tells you when someone else adds to the schedule.")}
-            </p>
+            {push !== "on" && push !== "off" && (
+              <p className={picker.subtitle}>
+                {push === "install"
+                  ? L("아이폰·아이패드에서는 앱으로 설치한 뒤에 켤 수 있어요. 메뉴의 ‘앱으로 설치’를 눌러 보세요.", "On iPhone and iPad this works once whatev is installed. See “Install the app” in the menu.")
+                  : push === "blocked"
+                    ? L("이 기기의 설정에서 whatev 알림이 꺼져 있어요. 설정에서 알림을 허용해 주세요.", "Notifications for whatev are off in this device's settings. Allow them there first.")
+                    : push === "unsupported"
+                      ? L("이 브라우저에서는 알림을 받을 수 없어요.", "This browser can't show notifications.")
+                      : null}
+              </p>
+            )}
           </section>
         )}
 
         <section className={css.section}>
           <h3>{inviteTo && acct.calendars.length > 1 ? L(`‘${inviteTo.name}’에 초대하기`, `Invite to “${inviteTo.name}”`) : L("초대하기", "Invite")}</h3>
-          <p className={picker.subtitle}>{L("초대를 받은 사람이 로그인하면 이 그룹만 같이 쓸 수 있어요. 내 다른 그룹은 보이지 않아요. 초대 링크는 14일 동안 쓸 수 있어요.", "Anyone you invite can write in this group once they sign in. They don't see your other groups. An invitation link works for 14 days.")}</p>
+          <p className={picker.subtitle}>{L("이 그룹만 함께 써요. 초대 링크는 14일 동안 쓸 수 있어요.", "They join this group only. The link works for 14 days.")}</p>
           {acct.calendars.length > 1 && (
             <div className={css.calendars} role="group" aria-label={L("초대할 그룹", "Group to invite to")}>
               {acct.calendars.map((c) => (
