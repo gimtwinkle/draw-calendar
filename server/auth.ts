@@ -26,6 +26,9 @@ function makeAuth(env: Env) {
       expiresIn: 60 * 60 * 24 * 60, // stay signed in for 60 days
       updateAge: 60 * 60 * 24,
     },
+    // When a sign-in can't be matched to its start (its return address opened twice, or too late), Better Auth doesn't know
+    // where the person was: the app takes them back there (lib/account.ts) instead of its own error page.
+    onAPIError: { errorURL: "/" },
     account: { accountLinking: { enabled: true, trustedProviders: ["kakao", "google"] } },
     socialProviders: {
       ...(env.KAKAO_CLIENT_ID && {

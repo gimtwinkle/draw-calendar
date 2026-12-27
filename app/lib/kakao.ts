@@ -47,8 +47,8 @@ export function readyKakao(key: string): Promise<void> {
 /** sent: handed to KakaoTalk or the share window; copied: to paste; again: the browser wants a fresh tap. */
 export type Invited = "sent" | "copied" | "again" | "cancelled";
 
-export async function inviteByKakao(link: string, from: string, key?: string): Promise<Invited> {
-  const text = L(`${from}님이 whatev 스케줄에 초대했어요. 같이 써요!`, `${from} invited you to a whatev schedule. Let's plan together!`);
+export async function inviteByKakao(link: string, from: string, group: string, key?: string): Promise<Invited> {
+  const text = L(`${from}님이 whatev ‘${group}’ 그룹에 초대했어요. 같이 써요!`, `${from} invited you to “${group}” on whatev. Let's plan together!`);
   if (key) {
     try {
       await readyKakao(key);
